@@ -1,0 +1,23 @@
+# Local build and test output
+/source/obj/
+/source/bin/
+/Setup.exe
+/Menu.exe
+/Apply.exe
+*.pdb
+*.zip
+*.sha256
+.vs/
+*.user
+*.suo
+Thumbs.db
+Desktop.ini
+
+# Local sign-ins, profile data and machine settings
+.codex/
+auth.json
+DesktopLogins/
+CodexLocalCards/
+slot-*.json
+.env
+.env.*
