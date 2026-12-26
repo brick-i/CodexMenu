@@ -223,6 +223,7 @@ internal static class Tests {
             ProjectTests();
             CardTests();
             ChatTests.Run(NewFolder(), Expect);
+            CornerTests.Run(NewFolder(), Expect);
             PipeTest();
             Expect(Worker.IsApp(@"C:\Program Files\WindowsApps\OpenAI.Codex_1.2_x64__xyz\app\Codex.exe"), "package path");
             Expect(Worker.IsApp(@"D:\WindowsApps\OpenAI.ChatGPT-Desktop_1.2_x64__xyz\app\ChatGPT.exe"), "second drive");
@@ -232,6 +233,7 @@ internal static class Tests {
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
                 Preview.CheckEditor(NewFolder(), Expect);
+                CornerTests.Preview(NewFolder(), Expect);
                 Preview.Run(NewFolder());
                 Console.WriteLine("UI previews: obj");
             }

@@ -6,17 +6,26 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 
 internal static class Program {
-    [STAThread] static void Main() {
+    internal const string SwitchLock = @"Local\CodexLocalSwitcher_01";
+    [STAThread] static void Main(string[] args) {
+        string entry = Path.GetFileName(Application.ExecutablePath);
+        bool corner = entry.Equals("CodexMenu.exe", StringComparison.OrdinalIgnoreCase);
+        if (corner && args.Length == 1 && args[0] == "--status") {
+            Environment.ExitCode = CornerSession.Status();
+            return;
+        }
+        if (corner) CornerHost.UseMonitorDpi();
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         try {
+            if (corner) { CornerSession.Run(); return; }
             bool first;
-            using (var mutex = new Mutex(true, @"Local\CodexLocalSwitcher_01", out first)) {
+            using (var mutex = new Mutex(true, SwitchLock, out first)) {
                 if (!first) {
                     MessageBox.Show("Уже открыто окно Codex Menu. Закройте его или предыдущий переключатель в трее.", "Codex Menu");
                     return;
                 }
-                if (Path.GetFileName(Application.ExecutablePath).Equals("Apply.exe", StringComparison.OrdinalIgnoreCase))
+                if (entry.Equals("Apply.exe", StringComparison.OrdinalIgnoreCase))
                     Worker.Apply();
                 else using (var desktop = new Desktop(Profile.Folder, Slots.Root)) Application.Run(desktop);
             }

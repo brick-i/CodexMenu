@@ -2,6 +2,7 @@
 /source/obj/
 /source/bin/
 /Setup.exe
+/CodexMenu.exe
 /Menu.exe
 /Apply.exe
 *.pdb

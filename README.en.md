@@ -2,24 +2,35 @@
 
 # Codex Menu
 
-Switch between up to four Codex accounts on Windows. Select an account card in the app or enter its number in your project terminal. Once you confirm, Codex Menu switches the local sign-in and restarts Codex.
+The **Аккаунты** (Accounts) button appears in the lower-right corner of the active ChatGPT window on Windows. Click it to choose from up to four local Codex sign-ins or add another one. The list opens above the button.
 
-**[Download Codex Menu 2.1 for Windows](https://github.com/brick-i/CodexMenu/releases/download/v2.1.0/CodexMenu-2.1.zip)** · [SHA-256](https://github.com/brick-i/CodexMenu/releases/download/v2.1.0/CodexMenu-2.1.zip.sha256) · [All releases](https://github.com/brick-i/CodexMenu/releases)
+**[Download Codex Menu 2.2 for Windows](https://github.com/brick-i/CodexMenu/releases/download/v2.2.0/CodexMenu-2.2.zip)** · [SHA-256](https://github.com/brick-i/CodexMenu/releases/download/v2.2.0/CodexMenu-2.2.zip.sha256) · [All releases](https://github.com/brick-i/CodexMenu/releases)
 
-![Codex Menu showing four sample account cards in the Russian interface](docs/accounts.png)
+![The Accounts button with three sample profiles and an empty slot](docs/corner.png)
 
 ## Getting started
 
-You need Windows, Codex from the Microsoft Store, .NET Framework 4.8, and file-based credential storage in Codex. You can run Codex Menu without administrator privileges. Version 2.1 has a Russian interface, so this guide includes the original button labels.
+You need Windows, ChatGPT with Codex from the Microsoft Store (the OpenAI.Codex package), .NET Framework 4.8, and file-based credential storage in Codex. You can run Codex Menu without administrator privileges. The interface is in Russian. This guide includes the button labels and their translations.
 
 **Save your work before switching.** Codex Menu asks Codex and ChatGPT to close. If either app is still running after eight seconds, Codex Menu asks for permission to force it to quit. Declining cancels the switch.
 
-1. Extract the entire ZIP and run `Setup.exe`. If the older CodexCards switcher is running, quit it from the system tray first.
-2. If you haven't signed in to Codex yet, sign in as usual. On first setup, the first card represents your current account.
-3. To add an account, select an empty card and confirm the switch. When Codex restarts, sign in to the other account.
-4. To switch back, select a saved card or press a key from <kbd>1</kbd> to <kbd>4</kbd>. Check the active account in Codex after it restarts.
+1. Extract the entire ZIP and run **`CodexMenu.exe`**. If an earlier version or CodexCards is running, quit it from the system tray first. Your existing cards carry over.
+2. Open the main ChatGPT window and sign in to Codex if needed. Click **Аккаунты** (Accounts) at the bottom right. A check mark identifies the current account.
+3. Select **Добавить аккаунт** (Add account), then **Добавить** (Add). Sign in to the new account when Codex restarts. One empty slot appears until all four slots are in use.
+4. To switch, select a name and click **Сменить** (Switch). Verify the active account in Codex after it restarts. **Отмена** (Cancel) returns to the list.
+
+## How the button works
+
+Codex Menu runs in the background and draws a button over the active window. It uses the Windows package identity and window bounds. It leaves ChatGPT files unchanged. The button hides when you switch to another application. Narrow windows show a compact two-person icon.
+
+- Right-click the button or the system tray icon to move it to the left, open settings, or quit Codex Menu.
+- With the list open, press <kbd>1</kbd> through <kbd>4</kbd> to select a slot, <kbd>F5</kbd> to refresh profiles, or <kbd>Esc</kbd> to cancel a selection or close the list.
+- If the button is missing, maximize the main ChatGPT window. Run `CodexMenu.exe` again after signing back into Windows. The utility does not enable automatic startup.
+- To use just the cards or the project action, run `Setup.exe`. It works independently of the background button.
 
 ## ChatGPT names and avatars
+
+![Settings for four sample account cards](docs/accounts.png)
 
 Codex Menu fills in each card's name and photo when those fields are available in the local ChatGPT sign-in data. Press <kbd>F5</kbd> to reload the data and refresh photos. If you changed your profile on the website, you may need to sign in to Codex again to see the changes.
 
@@ -51,6 +62,7 @@ Setup updates `.codex\environments\environment.toml` in the project folder. If t
 | Active sign-in | `%CODEX_HOME%\auth.json` |
 | Saved sign-ins and switch journal | `%CODEX_HOME%\DesktopLogins` |
 | Labels, custom photos, and cached avatars | `%LOCALAPPDATA%\CodexLocalCards` |
+| Button position preference | `%LOCALAPPDATA%\CodexMenu\corner-side.txt` |
 
 If `CODEX_HOME` is unset, it defaults to `%USERPROFILE%\.codex`. All slots share local history and project folders. Switching Codex accounts does not transfer cloud conversations or change a separate ChatGPT sign-in.
 
@@ -67,6 +79,6 @@ Open PowerShell in the repository root and run both commands.
 .\source\test.cmd --preview
 ```
 
-The build produces `Setup.exe` and `Menu.exe` in the repository root. Tests use fictional profiles and a simulated image server. The `--preview` option also runs interface checks and saves screenshots of the test windows in `source\obj`.
+The build produces `CodexMenu.exe`, `Setup.exe`, and `Menu.exe` in the repository root. The first two share one binary and choose their mode by file name. Keep the original file names. Tests use fictional profiles and a simulated image server. The `--preview` option also runs interface checks and saves screenshots of the test windows in `source\obj`.
 
 Codex Menu is an unofficial utility with no affiliation with OpenAI.
