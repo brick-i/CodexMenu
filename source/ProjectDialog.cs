@@ -62,7 +62,7 @@ internal sealed class ProjectDialog : ScreenForm {
                 return;
             }
             preview = new Project(SelectedPath);
-            state.ForeColor = Ui.Mint;
+            state.ForeColor = Ui.Accent;
             if (preview.Configured) {
                 state.Text = "Действие уже добавлено. Можно обновить файлы меню для всех проектов или убрать действие из этой папки.";
                 add.Text = "Обновить меню";

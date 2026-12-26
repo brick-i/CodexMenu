@@ -1,6 +1,7 @@
 using System;
 using System.Drawing;
 using System.Drawing.Imaging;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -89,23 +90,70 @@ internal static class CornerTests {
     }
 
     static CornerButton Find(CornerForm form, string name) {
-        return form.Controls.OfType<CornerButton>().Single(b => b.AccessibleName.StartsWith(name, StringComparison.Ordinal));
+        return form.Controls.OfType<CornerButton>().Concat(form.Popup.Controls.OfType<CornerButton>()).Single(b => b.AccessibleName.StartsWith(name, StringComparison.Ordinal));
     }
     static void Click(CornerForm form, string name) {
         Find(form, name).PerformClick();
         Application.DoEvents();
     }
 
+    static bool PumpUntil(Func<bool> done) {
+        var clock = Stopwatch.StartNew();
+        while (!done() && clock.ElapsedMilliseconds < 2000) {
+            Application.DoEvents();
+            if (!done()) Thread.Sleep(1);
+        }
+        return done();
+    }
+
+    // Both windows and the native test event stream belong to the isolated test process.
+    static void CheckNotifications(CornerForm button, Action<bool, string> expect) {
+        using (var target = new Form { StartPosition = FormStartPosition.Manual,
+                ShowInTaskbar = false, Opacity = 0, Bounds = new Rectangle(-17000, -17000, 1200, 750) })
+        using (var process = Process.GetCurrentProcess()) {
+            target.Show();
+            Application.DoEvents();
+            int calls = 0;
+            using (var events = new WindowEvents(button, () => calls++)) {
+                events.Follow(target.Handle, process.Id);
+                expect(events.Listening && events.Tracking, "WinEvent registration");
+                for (int i = 0; i < 10; i++) events.Request();
+                expect(calls == 0, "callbacks defer processing until after the native event");
+                Application.DoEvents();
+                expect(calls == 1, "one repaint for an event burst");
+                calls = 0;
+                var elapsed = Stopwatch.StartNew();
+                target.Left += 30;
+                expect(PumpUntil(() => calls > 0), "move notification delivered without polling");
+                Console.WriteLine("Synthetic move notification: " + elapsed.ElapsedMilliseconds + " ms");
+                target.Hide();
+                expect(PumpUntil(() => events.Leaving == target.Handle), "window hide notification");
+                target.Show();
+                expect(PumpUntil(() => events.Leaving == IntPtr.Zero), "window restore notification");
+            }
+        }
+    }
+
     // Render the actual controls, in a hidden demo form, exclusively with fake profiles.
+    static void RenderPart(Form part, Rectangle frame, Graphics g, int inset) {
+        using (var raw = new Bitmap(part.Width, part.Height)) {
+            part.DrawToBitmap(raw, part.ClientRectangle);
+            var restore = g.Save();
+            g.TranslateTransform(inset + part.Left - frame.Left, inset + part.Top - frame.Top);
+            g.SetClip(part.Region, System.Drawing.Drawing2D.CombineMode.Replace);
+            g.DrawImageUnscaled(raw, 0, 0);
+            g.Restore(restore);
+        }
+    }
+
     static void Render(CornerForm form, string file) {
-        using (var raw = new Bitmap(form.Width, form.Height))
-        using (var picture = new Bitmap(form.Width + form.Frame.Px(48), form.Height + form.Frame.Px(48))) {
-            form.DrawToBitmap(raw, form.ClientRectangle);
+        var frame = form.Expanded ? Rectangle.Union(form.Bounds, form.Popup.Bounds) : form.Bounds;
+        int inset = form.Frame.Px(24);
+        using (var picture = new Bitmap(frame.Width + 2 * inset, frame.Height + 2 * inset)) {
             using (var g = Graphics.FromImage(picture)) {
-                g.Clear(Ui.Hex(0x0C0C0F));
-                g.TranslateTransform(form.Frame.Px(24), form.Frame.Px(24));
-                g.SetClip(form.Region, System.Drawing.Drawing2D.CombineMode.Replace);
-                g.DrawImageUnscaled(raw, 0, 0);
+                g.Clear(CodexTheme.Current.Background);
+                RenderPart(form, frame, g, inset);
+                if (form.Expanded) RenderPart(form.Popup, frame, g, inset);
             }
             picture.Save(Path.Combine("obj", file + ".png"), ImageFormat.Png);
         }
@@ -131,10 +179,36 @@ internal static class CornerTests {
             form.Show();
             Application.DoEvents();
             expect(!form.ShowInTaskbar && !form.Expanded && reads == 0, "button alone never loads profiles");
+            CheckNotifications(form, expect);
             Render(form, "corner-button");
+            int hideEvents = 0, recreated = 0;
+            form.VisibleChanged += (sender, args) => { if (!form.Visible) hideEvents++; };
+            form.HandleDestroyed += (sender, args) => recreated++;
+            IntPtr buttonHandle = Find(form, "Аккаунты").Handle;
+            Rectangle fixedBounds = form.Bounds;
             Click(form, "Аккаунты");
             expect(form.Expanded && reads == 1 && !Find(form, "Ирина").Enabled, "click opens list; current disabled");
             Render(form, "corner");
+            var dark = CodexTheme.Current;
+            CodexTheme.Current = ThemeTests.Light();
+            form.ApplyTheme();
+            Render(form, "corner-light");
+            expect(form.Popup.Visible && form.Popup.BackColor == CodexTheme.Current.Surface, "repaint open list on theme change");
+            CodexTheme.Current = ThemeTests.Contrast();
+            form.ApplyTheme();
+            Render(form, "corner-contrast");
+            CodexTheme.Current = dark;
+            form.ApplyTheme();
+            for (int cycle = 0; cycle < 30; cycle++) {
+                if (cycle % 2 == 0) Click(form, "Свернуть аккаунты");
+                else form.Popup.Dismiss();
+                expect(form.Visible && !form.Expanded && !form.Popup.Visible && form.Bounds == fixedBounds, "close list in place");
+                Click(form, "Аккаунты");
+            }
+            expect(hideEvents == 0 && recreated == 0 && Find(form, "Свернуть аккаунты").Handle == buttonHandle,
+                   "no button visibility or handle changes after repeated opens, closes and theme changes");
+            expect(form.Popup.Bottom < form.Top && form.Popup.Right == form.Right, "separate popup stays aligned");
+
             Click(form, "Параметры");
             expect(options == 1, "options entry invokes handler");
             form.Follow(new Rectangle(-23000, -12000, 2880, 1550), 144, false);

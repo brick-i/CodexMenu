@@ -4,13 +4,44 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Text;
 using System.Windows.Forms;
 
-// Pixel coordinates for this monitor only. No global change to Setup's DPI or theme.
+internal sealed class CornerMenuRenderer : ToolStripRenderer {
+    protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e) {
+        e.Graphics.Clear(CodexTheme.Current.Surface);
+    }
+    protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e) {
+        using (var pen = new Pen(CodexTheme.Current.Outline)) {
+            e.Graphics.DrawRectangle(pen, 0, 0, e.ToolStrip.Width - 1, e.ToolStrip.Height - 1);
+        }
+    }
+    protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e) {
+        if (!e.Item.Selected) return;
+        var r = new Rectangle(2, 1, e.Item.Width - 4, e.Item.Height - 2);
+        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        using (var path = Brand.Round(r, 6))
+        using (var brush = new SolidBrush(CodexTheme.Current.Hover)) e.Graphics.FillPath(brush, path);
+    }
+    protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e) {
+        e.TextColor = CodexTheme.Current.Ink;
+        base.OnRenderItemText(e);
+    }
+    protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e) {
+        int y = e.Item.Height / 2;
+        using (var pen = new Pen(CodexTheme.Current.Outline)) e.Graphics.DrawLine(pen, 6, y, e.Item.Width - 6, y);
+    }
+}
+
+// All geometry is in device pixels for the current host monitor.
 internal sealed class CornerPaint {
     readonly Graphics g;
     readonly int dpi;
     readonly Rectangle box;
-    internal static readonly Color Surface = Ui.Hex(0x1D1D20), Line = Ui.Hex(0x39393E), Dim = Ui.Hex(0xABABB4),
-        Ink = Ui.Hex(0xF5F5F6), Soft = Ui.Hex(0x2D2D32), Mint = Ui.Hex(0x80E5C4), Dark = Ui.Hex(0x0F352C);
+    static CodexTheme Theme { get { return CodexTheme.Current; } }
+    internal static Color Surface { get { return Theme.Surface; } }
+    static Color Line { get { return Theme.Outline; } }
+    static Color Dim { get { return Theme.Secondary; } }
+    static Color Ink { get { return Theme.Ink; } }
+    static Color Soft { get { return Theme.Hover; } }
+    static Color Accent { get { return Theme.AccentText; } }
     internal CornerPaint(Graphics graphics, Rectangle rect, int scale) {
         g = graphics;
         box = rect;
@@ -34,14 +65,16 @@ internal sealed class CornerPaint {
         var flags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis |
             (wrap ? TextFormatFlags.WordBreak | TextFormatFlags.Top : TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter) |
             (center ? TextFormatFlags.HorizontalCenter : TextFormatFlags.Left);
-        using (var font = new Font(bold ? "Segoe UI Semibold" : "Segoe UI", size * dpi / 96f, FontStyle.Regular, GraphicsUnit.Pixel))
+        float px = Math.Max(11, size + Theme.Size - 14);
+        if (wrap) px = Math.Min(14, px);
+        using (var font = Theme.FontAt(px * dpi / 96f, bold))
             TextRenderer.DrawText(g, text, font, rect, ink, flags);
     }
     void Symbol(string type, int x, int y, Color ink) {
         var state = g.Save();
         g.TranslateTransform(box.Left + S(x), box.Top + S(y));
         g.ScaleTransform(dpi / 96f, dpi / 96f);
-        using (var p = new Pen(ink, 1.65f)) {
+        using (var p = new Pen(ink, Theme.HighContrast ? 1.9f : 1.4f)) {
             p.StartCap = p.EndCap = LineCap.Round;
             p.LineJoin = LineJoin.Round;
             if (type == "accounts") {
@@ -66,30 +99,29 @@ internal sealed class CornerPaint {
     }
 
     internal void Pill(bool compact, bool open, bool hot, bool focused) {
-        Box(box, 14, hot ? Ui.Hex(0x303036) : Ui.Hex(0x202024), focused ? Mint : hot ? Ui.Hex(0x53535B) : Line);
-        Symbol("accounts", compact ? 22 : 24, 22, Mint);
+        Box(box, 13, hot ? Soft : Surface, focused ? Accent : hot ? Theme.Muted : Line);
+        Symbol("accounts", compact ? 20 : 21, 20, open ? Accent : Ink);
         if (!compact) {
-            Text("Аккаунты", R(44, 1, 84, 41), 14, Ink, true, false, false);
-            Symbol(open ? "down" : "up", 144, 22, Dim);
+            Text("Аккаунты", R(40, 0, 85, 39), 14, Ink, false, false, false);
+            Symbol(open ? "down" : "up", 134, 20, open ? Accent : Dim);
         }
     }
 
     internal void Header(string title, string count) {
-        Box(box, 16, Surface, Line);
-        Brand.Draw(g, R(16, 15, 20, 20));
-        Text(title, R(46, 7, count == null ? 225 : 136, 35), 14, Ink, true, false, false);
+        Box(box, 15, Surface, Line);
+        Text(title, R(17, 7, count == null ? 254 : 164, 34), 14, Ink, true, false, false);
         if (count != null) Text(count, R(184, 7, 51, 35), 12, Dim, false, true, false);
         using (var p = new Pen(Line)) g.DrawLine(p, S(14), S(47), box.Right - S(14), S(47));
     }
 
     internal void More(bool hot, bool focused) {
-        if (hot || focused) Box(box, 8, Soft, focused ? Mint : Soft);
+        if (hot || focused) Box(box, 8, Soft, focused ? Accent : Soft);
         Symbol("more", 16, 16, hot ? Ink : Dim);
     }
 
     internal void Row(CornerAccounts.Row row, bool hot, bool focused) {
-        Color fill = hot ? Soft : row.Current ? Ui.Hex(0x20332F) : Surface;
-        if (hot || row.Current || focused) Box(box, 10, fill, focused ? Mint : fill);
+        Color fill = hot ? Soft : row.Current ? Theme.Selected : Surface;
+        if (hot || row.Current || focused) Box(box, 10, fill, focused ? Accent : fill);
         var icon = R(9, 8, 32, 32);
         if (row.Saved) {
             Ui.Avatar(g, icon, row.Card, row.Photo, row.Title);
@@ -97,9 +129,10 @@ internal sealed class CornerPaint {
             using (var pen = new Pen(Line, Math.Max(1, S(1)))) g.DrawEllipse(pen, icon);
             Symbol(row.Current ? "accounts" : "plus", 25, 24, Dim);
         }
-        Text(row.Title, R(52, 4, 182, 21), 14, Ink, true, false, false);
-        Text(row.Detail, R(52, 24, 182, 19), 12, row.Current && row.Saved ? Mint : Dim, false, false, false);
-        if (row.Current && row.Saved) Symbol("check", 249, 24, Mint);
+        Text(row.Title, R(52, 4, 182, 21), 14, Ink, row.Current, false, false);
+        Color detail = CodexTheme.Legible(row.Current && row.Saved ? Accent : Dim, fill, 4.5);
+        Text(row.Detail, R(52, 24, 182, 19), 12, detail, false, false, false);
+        if (row.Current && row.Saved) Symbol("check", 249, 24, Accent);
         else if (!row.Current) Text(row.Number.ToString(), R(237, 7, 24, 32), 12, Dim, false, true, false);
     }
 
@@ -116,15 +149,15 @@ internal sealed class CornerPaint {
     }
 
     internal void Action(string label, bool primary, bool hot, bool focused) {
-        Color fill = primary ? hot ? Ui.Hex(0xA3F2D9) : Mint : hot ? Line : Soft;
+        Color fill = primary ? hot ? Theme.AccentHover : Theme.Accent : hot ? Line : Soft;
         Box(box, 9, fill, focused ? Ink : fill);
-        Text(label, box, 13, primary ? Dark : Ink, true, true, false);
+        Text(label, box, 13, primary ? Theme.AccentInk : Ink, true, true, false);
     }
 }
 
 internal sealed class CornerButton : Button {
     readonly Action<CornerPaint, bool, bool> draw;
-    readonly int dpi;
+    int dpi;
     bool hover;
     internal CornerButton(Rectangle bounds, int scale, string label, Action click, Action<CornerPaint, bool, bool> render) {
         dpi = scale;
@@ -135,11 +168,16 @@ internal sealed class CornerButton : Button {
         FlatAppearance.BorderSize = 0;
         UseMnemonic = false;
         TabStop = click != null;
-        Cursor = click != null ? Cursors.Hand : Cursors.Default;
-        BackColor = CornerPaint.Surface;
+        ApplyTheme();
         if (click != null) Click += (s, e) => click();
         else { Enabled = false; AccessibleRole = AccessibleRole.StaticText; }
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
+    }
+    internal void SetScale(int scale) { dpi = scale; }
+    internal void ApplyTheme() {
+        BackColor = CornerPaint.Surface;
+        Cursor = TabStop && CodexTheme.Current.Hand ? Cursors.Hand : Cursors.Default;
+        Invalidate();
     }
     protected override void OnMouseEnter(EventArgs e) { hover = true; base.OnMouseEnter(e); Invalidate(); }
     protected override void OnMouseLeave(EventArgs e) { hover = false; base.OnMouseLeave(e); Invalidate(); }

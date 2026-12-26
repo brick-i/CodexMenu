@@ -2,11 +2,11 @@
 
 # Codex Menu
 
-The **Аккаунты** (Accounts) button appears in the lower-right corner of the active ChatGPT window on Windows. Click it to choose from up to four local Codex sign-ins or add another one. The list opens above the button.
+The **Аккаунты** (Accounts) button appears in the lower-right corner of the active ChatGPT window on Windows. Click it to choose from up to four local Codex sign-ins or add another one. The list opens above the button and follows your Codex theme.
 
-**[Download Codex Menu 2.2 for Windows](https://github.com/brick-i/CodexMenu/releases/download/v2.2.0/CodexMenu-2.2.zip)** · [SHA-256](https://github.com/brick-i/CodexMenu/releases/download/v2.2.0/CodexMenu-2.2.zip.sha256) · [All releases](https://github.com/brick-i/CodexMenu/releases)
+**[Download Codex Menu 1.0 for Windows](https://github.com/brick-i/CodexMenu/releases/download/v1.0.0/CodexMenu-1.0.zip)** · [SHA-256](https://github.com/brick-i/CodexMenu/releases/download/v1.0.0/CodexMenu-1.0.zip.sha256) · [All releases](https://github.com/brick-i/CodexMenu/releases)
 
-![The Accounts button with three sample profiles and an empty slot](docs/corner.png)
+![Dark theme with a peach accent and three sample accounts](docs/corner.png) ![Light theme with a purple accent and the same accounts](docs/corner-light.png)
 
 ## Getting started
 
@@ -14,19 +14,25 @@ You need Windows, ChatGPT with Codex from the Microsoft Store (the OpenAI.Codex 
 
 **Save your work before switching.** Codex Menu asks Codex and ChatGPT to close. If either app is still running after eight seconds, Codex Menu asks for permission to force it to quit. Declining cancels the switch.
 
-1. Extract the entire ZIP and run **`CodexMenu.exe`**. If an earlier version or CodexCards is running, quit it from the system tray first. Your existing cards carry over.
+1. Quit any earlier version of Codex Menu or CodexCards from the system tray. Extract the new ZIP to a separate folder and run **`CodexMenu.exe`**. Your existing cards carry over.
 2. Open the main ChatGPT window and sign in to Codex if needed. Click **Аккаунты** (Accounts) at the bottom right. A check mark identifies the current account.
 3. Select **Добавить аккаунт** (Add account), then **Добавить** (Add). Sign in to the new account when Codex restarts. One empty slot appears until all four slots are in use.
 4. To switch, select a name and click **Сменить** (Switch). Verify the active account in Codex after it restarts. **Отмена** (Cancel) returns to the list.
 
 ## How the button works
 
-Codex Menu runs in the background and draws a button over the active window. It uses the Windows package identity and window bounds. It leaves ChatGPT files unchanged. The button hides when you switch to another application. Narrow windows show a compact two-person icon.
+Codex Menu runs in the background and draws a button over the active window. It uses the Windows package identity and window bounds. It leaves ChatGPT files unchanged. The button hides when you switch to another application. Narrow windows show a compact two-person icon. Windows notifies the button when you return to ChatGPT. Closing the list leaves the button in place.
 
 - Right-click the button or the system tray icon to move it to the left, open settings, or quit Codex Menu.
 - With the list open, press <kbd>1</kbd> through <kbd>4</kbd> to select a slot, <kbd>F5</kbd> to refresh profiles, or <kbd>Esc</kbd> to cancel a selection or close the list.
 - If the button is missing, maximize the main ChatGPT window. Run `CodexMenu.exe` again after signing back into Windows. The utility does not enable automatic startup.
 - To use just the cards or the project action, run `Setup.exe`. It works independently of the background button.
+
+## Appearance
+
+Choose a theme in the Codex appearance settings. The button and list follow light, dark, or system mode, background, text and accent colors, UI font, and high contrast. Changes apply automatically once Codex saves your preferences. If the card editor is open, reopen it to refresh its style.
+
+Codex Menu reads appearance preferences from the `[desktop]` section of `%CODEX_HOME%\config.toml` and leaves the file unchanged. If preferences are missing, the button uses the Windows color mode and default palette. Segoe UI is the fallback for unavailable fonts.
 
 ## ChatGPT names and avatars
 

@@ -7,15 +7,23 @@ using System.Runtime.InteropServices;
 
 internal static class Ui {
     public static Color Hex(int rgb) { return Color.FromArgb(255, Color.FromArgb(rgb)); }
-    public static readonly Color Bg = Hex(0x151719), Tile = Hex(0x212427), Hover = Hex(0x2A2E32), Edge = Hex(0x34383D);
-    public static readonly Color Ink = Hex(0xF5F7F9), Sub = Hex(0xA7AFBA), Mint = Hex(0x78E5BF), Deep = Hex(0x103A31);
-    public static readonly Color Selected = Hex(0x1B302B), Gold = Hex(0xF5C779), Red = Hex(0xFFAAA9);
+    static CodexTheme Theme { get { return CodexTheme.Current; } }
+    internal static Color Bg { get { return Theme.Background; } }
+    internal static Color Tile { get { return Theme.Surface; } }
+    internal static Color Edge { get { return Theme.Outline; } }
+    internal static Color Hover { get { return Theme.Hover; } }
+    internal static Color Ink { get { return Theme.Ink; } }
+    internal static Color Sub { get { return Theme.Secondary; } }
+    internal static Color Accent { get { return Theme.AccentText; } }
+    internal static Color Selected { get { return Theme.Selected; } }
+    internal static Color Gold { get { return Theme.Warning; } }
+    internal static Color Red { get { return Theme.Error; } }
     static readonly float Scale = GetScale();
     static float GetScale() { using (var g = Graphics.FromHwnd(IntPtr.Zero)) return g.DpiX / 96f; }
     public static int S(int x) { return (int)Math.Round(x * Scale); }
     public static Rectangle R(int x, int y, int w, int h) { return new Rectangle(S(x), S(y), S(w), S(h)); }
     public static Font Face(float size, bool semibold) {
-        return new Font(semibold ? "Segoe UI Semibold" : "Segoe UI", size * Scale, FontStyle.Regular, GraphicsUnit.Pixel);
+        return Theme.FontAt(size * Scale, semibold);
     }
     public static void Text(Graphics g, string value, Rectangle box, Color color, float size, bool bold, bool center) {
         using (var font = Face(size, bold))
@@ -37,11 +45,10 @@ internal static class Ui {
     }
 
     public static void Avatar(Graphics g, Rectangle rect, Profile card, Bitmap photo, string name) {
-        int[] inks = { 0x90E7CE, 0xC4B4FF, 0xFFCA8D, 0x99D4FF };
-        int[] fills = { 0x254E46, 0x423958, 0x553F30, 0x27465E };
-        int i = card.Number - 1;
+        Color fill = CodexTheme.Mix(Theme.Surface, Theme.Accent, .15 + (card.Number - 1) * .035);
+        Color letterInk = CodexTheme.Legible(Theme.AccentText, fill, 4.5);
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        using (var background = new SolidBrush(Hex(fills[i]))) g.FillEllipse(background, rect);
+        using (var background = new SolidBrush(fill)) g.FillEllipse(background, rect);
         if (photo != null) {
             var state = g.Save();
             using (var clip = new GraphicsPath()) {
@@ -54,7 +61,7 @@ internal static class Ui {
         } else {
             string letter = String.IsNullOrWhiteSpace(name) ? "?" : StringInfo.GetNextTextElement(name.Trim()).ToUpperInvariant();
             if (name == "Аккаунт " + card.Number) letter = card.Number.ToString();
-            Text(g, letter, rect, Hex(inks[i]), rect.Width / Scale * .45f, true, true);
+            Text(g, letter, rect, letterInk, rect.Width / Scale * .45f, true, true);
         }
     }
 
@@ -91,7 +98,7 @@ internal class ActionButton : Button {
     public ActionButton() {
         FlatStyle = FlatStyle.Flat;
         FlatAppearance.BorderSize = 0;
-        Cursor = Cursors.Hand;
+        Cursor = CodexTheme.Current.Hand ? Cursors.Hand : Cursors.Default;
         UseMnemonic = false;
         TabStop = true;
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
@@ -109,12 +116,12 @@ internal class ActionButton : Button {
         g.Clear(BackColor);
         bool main = Kind == Kind.Main;
         bool quiet = Kind == Kind.Edit || Kind == Kind.Quiet || Kind == Kind.Refresh;
-        Color bg = main ? Ui.Mint : quiet ? BackColor : Ui.Tile;
-        Color fg = main ? Ui.Deep : Kind == Kind.Remove ? Ui.Red : quiet ? Ui.Sub : Ui.Ink;
-        if (!Enabled) { bg = quiet ? BackColor : Ui.Tile; fg = Ui.Hex(0x77808A); }
-        else if (Pressed) bg = main ? Ui.Hex(0x55C6A0) : Ui.Edge;
+        Color bg = main ? CodexTheme.Current.Accent : quiet ? BackColor : Ui.Tile;
+        Color fg = main ? CodexTheme.Current.AccentInk : Kind == Kind.Remove ? Ui.Red : quiet ? Ui.Sub : Ui.Ink;
+        if (!Enabled) { bg = quiet ? BackColor : Ui.Tile; fg = CodexTheme.Current.Muted; }
+        else if (Pressed) bg = main ? CodexTheme.Current.AccentHover : Ui.Edge;
         else if (Hovered || HasFocus) {
-            bg = main ? Ui.Hex(0x9BF4D6) : Ui.Hover;
+            bg = main ? CodexTheme.Current.AccentHover : Ui.Hover;
             if (quiet) fg = Ui.Ink;
         }
         var border = HasFocus ? Ui.Ink : main || quiet ? bg : Ui.Edge;
@@ -152,7 +159,7 @@ internal class ScreenForm : Form {
     }
     protected override void OnHandleCreated(EventArgs e) {
         base.OnHandleCreated(e);
-        int on = 1;
+        int on = CodexTheme.Current.Dark ? 1 : 0;
         try { DwmSetWindowAttribute(Handle, 20, ref on, 4); }
         catch (DllNotFoundException) {} catch (EntryPointNotFoundException) {}
     }
@@ -179,7 +186,7 @@ internal class ScreenForm : Form {
         var input = new TextBox { Text = text, Bounds = Ui.R(12, 10, w - 24, 23), Font = Ui.Face(15, false),
                                   ForeColor = Ui.Ink, BackColor = Ui.Tile, MaxLength = maxLength,
                                   AccessibleName = label, BorderStyle = BorderStyle.None };
-        box.Paint += (s, e) => Ui.Box(e.Graphics, box.ClientRectangle, 8, Ui.Tile, input.Focused ? Ui.Mint : Ui.Edge);
+        box.Paint += (s, e) => Ui.Box(e.Graphics, box.ClientRectangle, 8, Ui.Tile, input.Focused ? Ui.Accent : Ui.Edge);
         input.Enter += (s, e) => box.Invalidate();
         input.Leave += (s, e) => box.Invalidate();
         box.Controls.Add(input);

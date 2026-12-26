@@ -25,6 +25,10 @@ internal sealed class CornerHost {
     IntPtr last;
     int lastPid;
     bool accepted;
+    internal IntPtr Target { get { return accepted ? last : IntPtr.Zero; } }
+    internal int TargetProcess { get { return accepted ? lastPid : 0; } }
+    internal bool NoForeground { get; private set; }
+    internal bool PopupActive { get; private set; }
     internal static void UseMonitorDpi() {
         try { SetThreadDpiAwarenessContext(new IntPtr(-4)); }
         catch (EntryPointNotFoundException) {}
@@ -54,12 +58,14 @@ internal sealed class CornerHost {
     }
 
     // Only the foreground app and our own open menu are eligible. Never follow a background chat.
-    internal bool TryRead(IntPtr own, out Rectangle bounds, out int dpi, out bool changed) {
+    internal bool TryRead(IntPtr own, IntPtr popup, out Rectangle bounds, out int dpi, out bool changed) {
         bounds = Rectangle.Empty;
         dpi = 96;
         changed = false;
         IntPtr active = GetForegroundWindow();
-        bool ours = active != IntPtr.Zero && active == own;
+        NoForeground = active == IntPtr.Zero;
+        PopupActive = !NoForeground && active == popup;
+        bool ours = PopupActive || (!NoForeground && active == own);
         IntPtr host = ours ? last : active;
         int pid;
         if (host == IntPtr.Zero || IsIconic(host) || !IsWindowVisible(host) ||
@@ -88,6 +94,8 @@ internal sealed class CornerLayout {
     internal readonly int Dpi;
     internal readonly bool Compact;
     internal readonly Rectangle Window, Pill, Panel;
+    internal Rectangle PillBounds { get { var r = Pill; r.Offset(Window.Location); return r; } }
+    internal Rectangle PopupBounds { get { var r = Panel; r.Offset(Window.Location); return r; } }
     internal static int Pixels(int value, int dpi) { return (int)Math.Round(value * (double)dpi / 96); }
     internal int Px(int value) { return Pixels(value, Dpi); }
     internal static int ListHeight(int rows) { return RowTop + rows * RowHeight + 9; }
@@ -95,7 +103,7 @@ internal sealed class CornerLayout {
     internal CornerLayout(Rectangle client, int dpi, bool left, int menuHeight) {
         Dpi = dpi;
         Compact = client.Width < Px(1360);
-        int bw = Px(Compact ? 44 : 166), bh = Px(44);
+        int bw = Px(Compact ? 40 : 154), bh = Px(40);
         // Keep clear of the composer on small windows and of the profile in the left corner.
         int bottom = Px(left ? 63 : client.Width < Px(1150) ? 128 : 26);
         bottom = Math.Min(bottom, client.Height - Px(ListHeight(Slots.Count)) - Px(Gap) - bh - Px(10));

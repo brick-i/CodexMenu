@@ -6,16 +6,22 @@ using System.Windows.Forms;
 
 // Runs in the user's session. Standalone settings and terminal actions still share the switch lock.
 internal sealed class CornerSession : IDisposable {
+    // Keep the 2.2 session key so updating never starts two overlays.
     const string StateName = @"Local\CodexMenu_Corner_22";
     readonly EventWaitHandle showing;
     readonly CornerHost host = new CornerHost();
     readonly CornerForm form;
-    readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 120 };
+    readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 500 };
+    readonly WindowEvents events;
+    readonly CornerPresence presence = new CornerPresence();
+    readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
+    readonly ThemeMonitor theme = new ThemeMonitor();
     readonly NotifyIcon tray;
     readonly Icon icon;
     readonly ContextMenuStrip menu;
+    Font menuFont;
     readonly ToolStripMenuItem move;
-    bool left, busy, stopping, reset;
+    bool left, busy, stopping, lostFocus;
 
     // One bit for diagnostics, with no window titles, account data, log file or IPC commands.
     internal static int Status() {
@@ -34,6 +40,7 @@ internal sealed class CornerSession : IDisposable {
                 return;
             }
             using (var session = new CornerSession(running)) {
+                session.Tick();
                 session.timer.Start();
                 Application.Run();
             }
@@ -48,7 +55,7 @@ internal sealed class CornerSession : IDisposable {
         form.VisibleChanged += (s, e) => {
             if (form.Visible) showing.Set(); else showing.Reset();
         };
-        menu = new ContextMenuStrip { ShowImageMargin = false };
+        menu = new ContextMenuStrip { ShowImageMargin = false, Renderer = new CornerMenuRenderer() };
         menu.Items.Add("Настроить аккаунты…", null, (s, e) => Settings());
         move = new ToolStripMenuItem();
         move.Click += (s, e) => MoveSide();
@@ -65,8 +72,32 @@ internal sealed class CornerSession : IDisposable {
             Text = "Codex Menu · Аккаунты", Icon = icon ?? SystemIcons.Application, ContextMenuStrip = menu, Visible = true
         };
         tray.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) Options(); };
-        form.Deactivate += (s, e) => { if (!busy) reset = true; };
-        timer.Tick += (s, e) => Tick();
+        events = new WindowEvents(form, Tick);
+        form.Popup.Deactivate += (s, e) => { if (!busy && !stopping) { lostFocus = true; events.Request(); } };
+        menu.Closed += (s, e) => events.Request();
+        timer.Tick += (s, e) => { RefreshTheme(); Tick(); };
+        theme.Refresh();
+        form.ApplyTheme();
+        StyleMenu();
+    }
+
+    void StyleMenu() {
+        var style = CodexTheme.Current;
+        var previous = menuFont;
+        menuFont = style.FontAt(style.Size * Ui.S(100) / 100f, false);
+        menu.Font = menuFont;
+        menu.BackColor = style.Surface;
+        menu.ForeColor = style.Ink;
+        foreach (ToolStripItem item in menu.Items) {
+            if (item is ToolStripMenuItem) item.Padding = new Padding(6, 5, 6, 5);
+        }
+        if (previous != null) previous.Dispose();
+    }
+
+    void RefreshTheme() {
+        if (stopping || busy || menu.Visible || !theme.Refresh()) return;
+        form.ApplyTheme();
+        StyleMenu();
     }
 
     void Tick() {
@@ -74,17 +105,24 @@ internal sealed class CornerSession : IDisposable {
         Rectangle bounds;
         int dpi;
         bool changed;
-        if (reset) {
-            reset = false;
-            form.Dismiss();
-        }
-        if (!host.TryRead(form.IsHandleCreated ? form.Handle : IntPtr.Zero, out bounds, out dpi, out changed)) {
-            form.Dismiss();
-            timer.Interval = 250;
+        bool found = host.TryRead(form.Handle, form.Popup.IsHandleCreated ? form.Popup.Handle : IntPtr.Zero,
+                                  out bounds, out dpi, out changed);
+        bool leaving = events.Leaving != IntPtr.Zero && events.Leaving == host.Target;
+        if (presence.Hold(host.NoForeground && !leaving, form.Visible, clock.ElapsedMilliseconds)) {
+            timer.Interval = 20;
             return;
         }
-        if (changed) form.Dismiss();
-        timer.Interval = 100;
+        events.Follow(host.Target, host.TargetProcess);
+        // A foreground event can precede a restored window's first valid client rectangle.
+        timer.Interval = !found && events.JustActivated ? 16 :
+                         events.Listening && (!found || events.Tracking) ? 500 : 32;
+        if (!found || leaving) {
+            form.Dismiss();
+            lostFocus = false;
+            return;
+        }
+        if (changed || (lostFocus && !host.PopupActive)) form.Popup.Dismiss();
+        lostFocus = false;
         form.Follow(bounds, dpi, left);
         if (!form.Visible) form.Show();
     }
@@ -94,8 +132,8 @@ internal sealed class CornerSession : IDisposable {
     }
     void MoveSide() {
         if (busy) return;
-        form.Dismiss();
-        try { CornerOptions.Save(Installer.Local, !left); left = !left; }
+        form.Popup.Dismiss();
+        try { CornerOptions.Save(Installer.Local, !left); left = !left; events.Request(); }
         catch (Exception ex) { Notify(ex); }
     }
 
@@ -121,7 +159,7 @@ internal sealed class CornerSession : IDisposable {
                 finally { mutex.ReleaseMutex(); }
             }
         } catch (Exception ex) { Notify(ex); }
-        finally { busy = false; }
+        finally { busy = false; events.Request(); }
     }
 
     async void Switch(CornerAccounts accounts, int target) {
@@ -141,7 +179,7 @@ internal sealed class CornerSession : IDisposable {
                 } finally { mutex.ReleaseMutex(); }
             }
         } catch (Exception ex) { form.Dismiss(); Notify(ex); }
-        finally { tray.Text = "Codex Menu · Аккаунты"; busy = false; }
+        finally { tray.Text = "Codex Menu · Аккаунты"; busy = false; events.Request(); }
     }
 
     void Stop() {
@@ -155,9 +193,11 @@ internal sealed class CornerSession : IDisposable {
 
     public void Dispose() {
         stopping = true;
+        events.Dispose();
         timer.Dispose();
         tray.Dispose();
         menu.Dispose();
+        if (menuFont != null) menuFont.Dispose();
         form.Dispose();
         if (icon != null) icon.Dispose();
     }

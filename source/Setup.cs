@@ -27,7 +27,10 @@ internal static class Program {
                 }
                 if (entry.Equals("Apply.exe", StringComparison.OrdinalIgnoreCase))
                     Worker.Apply();
-                else using (var desktop = new Desktop(Profile.Folder, Slots.Root)) Application.Run(desktop);
+                else {
+                    new ThemeMonitor().Refresh();
+                    using (var desktop = new Desktop(Profile.Folder, Slots.Root)) Application.Run(desktop);
+                }
             }
         } catch (Exception ex) { MessageBox.Show(ex.Message, "Codex Menu", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
     }
@@ -78,10 +81,10 @@ internal sealed class Desktop : ScreenForm {
     }
 
     protected override void PaintSurface(Graphics g) {
-        Brand.Draw(g, Ui.R(24, 23, 42, 42));
+        Brand.Draw(g, Ui.R(24, 23, 42, 42), CodexTheme.Current.Accent, CodexTheme.Current.AccentInk);
         using (var pen = new Pen(Ui.Edge)) g.DrawLine(pen, Ui.S(24), Ui.S(467), Ui.S(512), Ui.S(467));
         Ui.Box(g, Ui.R(24, 491, 44, 44), 12, Ui.Tile, Ui.Edge);
-        Ui.Glyph(g, "folder", Ui.S(46), Ui.S(513), Ui.Mint);
+        Ui.Glyph(g, "folder", Ui.S(46), Ui.S(513), Ui.Accent);
         Ui.Text(g, "Действие в проекте", Ui.R(82, 487, 278, 26), Ui.Ink, 16, true, false);
         Ui.Text(g, "Смена аккаунта из терминала Codex", Ui.R(82, 514, 292, 22), Ui.Sub, 13, false, false);
     }
@@ -198,7 +201,7 @@ internal sealed class Desktop : ScreenForm {
                                 MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
             CancelPhotos();
             foreach (Control control in Controls) if (control is Button) control.Enabled = false;
-            hint.ForeColor = Ui.Mint;
+            hint.ForeColor = Ui.Accent;
             Action<string> status = message => Invoke((Action)(() => hint.Text = message));
             Func<string, bool> ask = message => (bool)Invoke((Func<bool>)(() => Worker.ConfirmClose(this, message)));
             await Task.Run(() => Worker.Change(selected, old, n, saved, status, ask));
