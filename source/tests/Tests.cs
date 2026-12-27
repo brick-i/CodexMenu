@@ -224,6 +224,7 @@ internal static class Tests {
             CardTests();
             ChatTests.Run(NewFolder(), Expect);
             CornerTests.Run(NewFolder(), Expect);
+            WindowTests.Run(NewFolder(), Expect);
             ThemeTests.Run(NewFolder(), Expect);
             PipeTest();
             Expect(Worker.IsApp(@"C:\Program Files\WindowsApps\OpenAI.Codex_1.2_x64__xyz\app\Codex.exe"), "package path");
@@ -236,6 +237,7 @@ internal static class Tests {
                 Preview.CheckEditor(NewFolder(), Expect);
                 CodexTheme.Current = ThemeTests.Oscurange();
                 CornerTests.Preview(NewFolder(), Expect);
+                WindowTests.Preview(NewFolder(), Expect);
                 Preview.Run(NewFolder());
                 Console.WriteLine("UI previews: obj");
             }

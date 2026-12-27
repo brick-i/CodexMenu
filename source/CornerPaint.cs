@@ -87,6 +87,15 @@ internal sealed class CornerPaint {
             } else if (type == "plus") {
                 g.DrawLine(p, -6, 0, 6, 0);
                 g.DrawLine(p, 0, -6, 0, 6);
+            } else if (type == "close") {
+                g.DrawLine(p, -4, -4, 4, 4);
+                g.DrawLine(p, 4, -4, -4, 4);
+            } else if (type == "previous" || type == "next") {
+                int n = type == "previous" ? 1 : -1;
+                g.DrawLines(p, new[] { new Point(2 * n, -4), new Point(-2 * n, 0), new Point(2 * n, 4) });
+            } else if (type == "open") {
+                g.DrawRectangle(p, -7, -5, 14, 11);
+                g.DrawLine(p, -7, -2, 7, -2);
             } else if (type == "more") {
                 using (var b = new SolidBrush(ink))
                     for (int i = -1; i <= 1; i++) g.FillEllipse(b, 5 * i - 1.3f, -1.3f, 2.6f, 2.6f);
@@ -109,14 +118,19 @@ internal sealed class CornerPaint {
 
     internal void Header(string title, string count) {
         Box(box, 15, Surface, Line);
-        Text(title, R(17, 7, count == null ? 254 : 164, 34), 14, Ink, true, false, false);
-        if (count != null) Text(count, R(184, 7, 51, 35), 12, Dim, false, true, false);
+        Text(title, R(17, 7, count == null ? 220 : 126, 34), 14, Ink, true, false, false);
+        if (count != null) Text(count, R(146, 7, 54, 35), 12, Dim, false, true, false);
         using (var p = new Pen(Line)) g.DrawLine(p, S(14), S(47), box.Right - S(14), S(47));
     }
 
     internal void More(bool hot, bool focused) {
         if (hot || focused) Box(box, 8, Soft, focused ? Accent : Soft);
         Symbol("more", 16, 16, hot ? Ink : Dim);
+    }
+
+    internal void CloseIcon(bool hot, bool focused) {
+        if (hot || focused) Box(box, 8, Soft, focused ? Accent : Soft);
+        Symbol("close", 16, 16, hot ? Ink : Dim);
     }
 
     internal void Row(CornerAccounts.Row row, bool hot, bool focused) {
@@ -134,6 +148,32 @@ internal sealed class CornerPaint {
         Text(row.Detail, R(52, 24, 182, 19), 12, detail, false, false, false);
         if (row.Current && row.Saved) Symbol("check", 249, 24, Accent);
         else if (!row.Current) Text(row.Number.ToString(), R(237, 7, 24, 32), 12, Dim, false, true, false);
+    }
+
+    internal void WindowRow(CornerWindows.Row row, bool hot, bool focused) {
+        Color fill = hot ? Soft : row.Current ? Theme.Selected : Surface;
+        if (hot || row.Current || focused) Box(box, 10, fill, focused ? Accent : fill);
+        Ui.Avatar(g, R(9, 8, 32, 32), row.Card, row.Photo, row.Title);
+        Text(row.Title, R(52, 4, 182, 21), 14, Ink, row.Current, false, false);
+        Color detail = CodexTheme.Legible(row.Current ? Accent : Dim, fill, 4.5);
+        Text(row.Detail, R(52, 24, 182, 19), 12, detail, false, false, false);
+        if (row.Current) Symbol("check", 249, 24, Accent);
+        else if (row.ProcessId == 0) Symbol("open", 249, 24, Dim);
+        else Symbol("next", 249, 24, Ink);
+    }
+
+    internal void NewWindow(bool hot, bool focused) {
+        Color fill = hot ? Theme.AccentHover : Theme.Accent;
+        Box(box, 10, fill, focused ? Ink : fill);
+        Symbol("plus", box.Width * 48 / dpi - 54, 18, Theme.AccentInk);
+        var label = box;
+        label.X += S(10);
+        Text("Новое окно", label, 13, Theme.AccentInk, true, true, false);
+    }
+
+    internal void PageButton(bool next, bool enabled, bool hot, bool focused) {
+        if (hot || focused) Box(box, 9, Soft, focused ? Accent : Soft);
+        Symbol(next ? "next" : "previous", 18, 18, enabled ? Ink : Theme.Muted);
     }
 
     internal void Question(CornerAccounts.Row row) {
@@ -156,6 +196,7 @@ internal sealed class CornerPaint {
 }
 
 internal sealed class CornerButton : Button {
+    internal Action Pressing;
     readonly Action<CornerPaint, bool, bool> draw;
     int dpi;
     bool hover;
@@ -174,6 +215,14 @@ internal sealed class CornerButton : Button {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
     }
     internal void SetScale(int scale) { dpi = scale; }
+    protected override void WndProc(ref Message m) {
+        if (Pressing != null && m.Msg == 0x21) { m.Result = new IntPtr(3); return; } // MA_NOACTIVATE
+        base.WndProc(ref m);
+    }
+    protected override void OnMouseDown(MouseEventArgs e) {
+        if (e.Button == MouseButtons.Left && Pressing != null) Pressing();
+        base.OnMouseDown(e);
+    }
     internal void ApplyTheme() {
         BackColor = CornerPaint.Surface;
         Cursor = TabStop && CodexTheme.Current.Hand ? Cursors.Hand : Cursors.Default;

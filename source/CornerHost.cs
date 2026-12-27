@@ -106,7 +106,7 @@ internal sealed class CornerLayout {
         int bw = Px(Compact ? 40 : 154), bh = Px(40);
         // Keep clear of the composer on small windows and of the profile in the left corner.
         int bottom = Px(left ? 63 : client.Width < Px(1150) ? 128 : 26);
-        bottom = Math.Min(bottom, client.Height - Px(ListHeight(Slots.Count)) - Px(Gap) - bh - Px(10));
+        bottom = Math.Min(bottom, client.Height - Px(ListHeight(CornerWindows.PageSize) + CornerWindows.Footer) - Px(Gap) - bh - Px(10));
         int inset = Px(left ? 16 : 24);
         int width = menuHeight > 0 ? Px(PanelWidth) : bw;
         int height = menuHeight > 0 ? Px(menuHeight) + Px(Gap) + bh : bh;

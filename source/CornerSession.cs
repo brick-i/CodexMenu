@@ -15,13 +15,14 @@ internal sealed class CornerSession : IDisposable {
     readonly WindowEvents events;
     readonly CornerPresence presence = new CornerPresence();
     readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
-    readonly ThemeMonitor theme = new ThemeMonitor();
+    ThemeMonitor theme = new ThemeMonitor();
+    int themeProcess;
     readonly NotifyIcon tray;
     readonly Icon icon;
     readonly ContextMenuStrip menu;
     Font menuFont;
     readonly ToolStripMenuItem move;
-    bool left, busy, stopping, lostFocus;
+    bool left, busy, stopping, lostFocus, opening;
 
     // One bit for diagnostics, with no window titles, account data, log file or IPC commands.
     internal static int Status() {
@@ -52,10 +53,19 @@ internal sealed class CornerSession : IDisposable {
         left = CornerOptions.IsLeft(Installer.Local);
         form = new CornerForm(() => new CornerAccounts(new Slots(Slots.Root()), Profile.Folder),
                               Switch, Settings, Options);
+        form.Popup.LoadWindows = () => new CornerWindows(new WindowProfiles(), host.TargetProcess, Profile.Folder);
+        form.Popup.OpenWindow = OpenWindow;
         form.VisibleChanged += (s, e) => {
             if (form.Visible) showing.Set(); else showing.Reset();
         };
         menu = new ContextMenuStrip { ShowImageMargin = false, Renderer = new CornerMenuRenderer() };
+        menu.Items.Add("Новое окно", null, (s, e) => OpenWindow(0, 0));
+        var legacy = menu.Items.Add("Смена входа с перезапуском…", null, (s, e) => {
+            if (!busy && !opening && form.Visible) {
+                lostFocus = false;
+                form.Popup.OpenLegacy();
+            }
+        });
         menu.Items.Add("Настроить аккаунты…", null, (s, e) => Settings());
         move = new ToolStripMenuItem();
         move.Click += (s, e) => MoveSide();
@@ -63,7 +73,8 @@ internal sealed class CornerSession : IDisposable {
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Закрыть Codex Menu", null, (s, e) => Stop());
         menu.Opening += (s, e) => {
-            e.Cancel = busy || stopping;
+            e.Cancel = busy || stopping || opening;
+            legacy.Visible = form.Visible;
             move.Text = left ? "Переместить вправо" : "Переместить влево";
         };
         form.ContextMenuStrip = menu;
@@ -121,10 +132,62 @@ internal sealed class CornerSession : IDisposable {
             lostFocus = false;
             return;
         }
-        if (changed || (lostFocus && !host.PopupActive)) form.Popup.Dismiss();
+        // A click on our own button belongs to Toggle, even if Windows has already
+        // delivered Deactivate for the popup. Do not also process it as an outside click.
+        if (changed || (lostFocus && !host.PopupActive && !form.Bounds.Contains(Cursor.Position)))
+            form.Popup.Dismiss();
         lostFocus = false;
+        if (themeProcess != host.TargetProcess) {
+            themeProcess = host.TargetProcess;
+            try {
+                var active = new WindowProfiles().ForProcess(themeProcess);
+                theme = new ThemeMonitor(System.IO.Path.Combine(active.Home, "config.toml"));
+            } catch (Exception) { theme = new ThemeMonitor(); }
+            RefreshTheme();
+        }
         form.Follow(bounds, dpi, left);
         if (!form.Visible) form.Show();
+    }
+
+    async void OpenWindow(int id, int processId) {
+        if (busy || stopping || opening) return;
+        opening = true;
+        try {
+            var profiles = new WindowProfiles();
+            SavedLaunch ticket = null;
+            if (processId == 0) {
+                int current = form.Visible ? host.TargetProcess : 0;
+                busy = true;
+                form.Dismiss();
+                using (var accounts = new CornerWindows(profiles, current, Profile.Folder))
+                using (var picker = new AccountPicker(accounts, id == 0 ? (int?)null : id)) {
+                    if (picker.ShowDialog() != DialogResult.OK) return;
+                    id = picker.SelectedId;
+                    processId = picker.SelectedPid;
+                    ticket = picker.Ticket;
+                }
+                busy = false;
+            }
+            if (processId != 0) {
+                if (profiles.ForProcess(processId).Id != id)
+                    throw new System.IO.IOException("Список окон изменился. Откройте его заново.");
+                WindowRuntime.Activate(processId);
+                form.Popup.Dismiss();
+                return;
+            }
+            form.Popup.Dismiss();
+            form.Enabled = false;
+            tray.Text = "Codex Menu · Запуск окна…";
+            await Task.Run(() => WindowRuntime.Open(profiles, id, ticket));
+            themeProcess = 0;
+        } catch (Exception ex) { form.Popup.Dismiss(); Notify(ex); }
+        finally {
+            busy = false;
+            form.Enabled = true;
+            tray.Text = "Codex Menu · Аккаунты";
+            opening = false;
+            events.Request();
+        }
     }
 
     void Options() {
@@ -183,7 +246,7 @@ internal sealed class CornerSession : IDisposable {
     }
 
     void Stop() {
-        if (busy) return;
+        if (busy || opening) return;
         stopping = true;
         timer.Stop();
         tray.Visible = false;

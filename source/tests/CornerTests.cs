@@ -40,7 +40,7 @@ internal static class CornerTests {
                 foreach (var size in new[] { new Size(460, 420), new Size(840, 640), new Size(1270, 820), new Size(1920, 1040) }) {
                     var r = new Rectangle(-2100, -105, CornerLayout.Pixels(size.Width, dpi), CornerLayout.Pixels(size.Height, dpi));
                     var closed = new CornerLayout(r, dpi, left, 0);
-                    foreach (var h in new[] { 108, 158, 208, 258, 230 }) {
+                    foreach (var h in new[] { 108, 158, 208, 258, 230, 156, 206, 256, 306 }) {
                         var open = new CornerLayout(r, dpi, left, h);
                         fits &= r.Contains(open.Window) && r.Contains(closed.Window) &&
                                 open.Compact == (size.Width < 1360) && (left ? open.Window.Left < r.Left + r.Width / 2 :
@@ -51,7 +51,7 @@ internal static class CornerTests {
                 }
             }
         }
-        expect(fits, "320 combinations of window size, monitor scale, menu height and side");
+        expect(fits, "576 combinations of window size, monitor scale, menu height and side");
         expect(stationary && separate, "opening panel preserves button position and gap");
         string options = Path.Combine(root, "prefs");
         expect(!CornerOptions.IsLeft(options) && !Directory.Exists(options), "right corner by default, no writes");
@@ -89,11 +89,33 @@ internal static class CornerTests {
         expect(File.ReadAllText(slots.live) == active && !File.Exists(slots.marker), "view and validation leave sign-ins alone");
     }
 
-    static CornerButton Find(CornerForm form, string name) {
+    internal static CornerButton Find(CornerForm form, string name) {
         return form.Controls.OfType<CornerButton>().Concat(form.Popup.Controls.OfType<CornerButton>()).Single(b => b.AccessibleName.StartsWith(name, StringComparison.Ordinal));
     }
-    static void Click(CornerForm form, string name) {
+    internal static void Click(CornerForm form, string name) {
         Find(form, name).PerformClick();
+        Application.DoEvents();
+    }
+
+    internal static void PressThenDismiss(CornerForm form, bool releaseFirst) {
+        var button = Find(form, "Свернуть аккаунты");
+        // A real press may deactivate the separate popup before MouseUp/Click is dispatched.
+        // Raise the events on our own test control only. No desktop input or external windows.
+        var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        var mouse = new MouseEventArgs(MouseButtons.Left, 1, 10, 10, 0);
+        button.GetType().GetMethod("OnMouseDown", flags).Invoke(button, new object[] { mouse });
+        form.Popup.Dismiss();
+        Application.DoEvents();
+        var release = button.GetType().GetMethod("OnMouseUp", flags);
+        if (releaseFirst) release.Invoke(button, new object[] { mouse });
+        button.PerformClick();
+        if (!releaseFirst) release.Invoke(button, new object[] { mouse });
+        Application.DoEvents();
+    }
+
+    internal static void Escape(CornerForm form) {
+        var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        form.Popup.GetType().GetMethod("ProcessCmdKey", flags).Invoke(form.Popup, new object[] { new Message(), Keys.Escape });
         Application.DoEvents();
     }
 
@@ -146,7 +168,7 @@ internal static class CornerTests {
         }
     }
 
-    static void Render(CornerForm form, string file) {
+    internal static void Render(CornerForm form, string file) {
         var frame = form.Expanded ? Rectangle.Union(form.Bounds, form.Popup.Bounds) : form.Bounds;
         int inset = form.Frame.Px(24);
         using (var picture = new Bitmap(frame.Width + 2 * inset, frame.Height + 2 * inset)) {
@@ -199,6 +221,23 @@ internal static class CornerTests {
             Render(form, "corner-contrast");
             CodexTheme.Current = dark;
             form.ApplyTheme();
+            int before = reads;
+            PressThenDismiss(form, false);
+            expect(!form.Expanded && form.Visible && reads == before, "focus loss before release must not reopen accounts");
+            Click(form, "Аккаунты");
+            PressThenDismiss(form, true);
+            expect(!form.Expanded && form.Visible && reads == before + 1, "late click after MouseUp must not reopen accounts");
+            Click(form, "Аккаунты");
+            Click(form, "Закрыть список");
+            expect(!form.Expanded && form.Visible && selected == 0, "title bar close leaves the pill visible");
+            Click(form, "Аккаунты");
+            Escape(form);
+            expect(!form.Expanded && form.Visible && selected == 0, "Esc closes the list");
+            Click(form, "Аккаунты");
+            Click(form, "Алексей");
+            Click(form, "Закрыть список");
+            expect(!form.Expanded && !form.Confirming && selected == 0, "X closes confirmation without switching");
+            Click(form, "Аккаунты");
             for (int cycle = 0; cycle < 30; cycle++) {
                 if (cycle % 2 == 0) Click(form, "Свернуть аккаунты");
                 else form.Popup.Dismiss();
@@ -243,7 +282,7 @@ internal static class CornerTests {
             File.WriteAllText(slots.FileFor(3), "changed");
             Thread.Sleep(SystemInformation.DoubleClickTime + 20);
             Click(form, "Сменить");
-            expect(!form.Confirming && Find(form, "Закрыть") != null && selected == 4, "late change aborts confirm");
+            expect(!form.Confirming && Find(form, "Закрыть список") != null && selected == 4, "late change aborts confirm");
             Render(form, "corner-stale");
             form.Dismiss();
             File.WriteAllText(slots.pending, "test");

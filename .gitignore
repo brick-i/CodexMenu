@@ -16,6 +16,8 @@ Desktop.ini
 
 # Local sign-ins, profile data and machine settings
 .codex/
+.codex-menu/
+user-data/
 auth.json
 DesktopLogins/
 CodexLocalCards/

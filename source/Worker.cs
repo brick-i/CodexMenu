@@ -34,7 +34,7 @@ internal static class Worker {
         }
     }
 
-    static string ImagePath(int pid) {
+    internal static string ImagePath(int pid) {
         IntPtr h = OpenProcess(4096, false, pid);
         if (h == IntPtr.Zero) return "";
         try {
@@ -93,6 +93,7 @@ internal static class Worker {
     }
 
     static void WaitClosed(Func<string, bool> ask) {
+        WindowProfiles.GuardLegacySwitch();
         var list = Scan();
         foreach (var item in list) Close(item, false);
         var timer = Stopwatch.StartNew();
@@ -108,6 +109,7 @@ internal static class Worker {
                 if (!ask("Приложения ещё работают.\n\n" + names +
                          "\n\nЗавершить оставшиеся процессы Codex и ChatGPT принудительно? Несохранённые данные могут быть потеряны.\n\n«Нет» отменит смену входа."))
                     throw new OperationCanceledException("Смена отменена. Вход не изменён.");
+                WindowProfiles.GuardLegacySwitch();
                 foreach (var item in list) Close(item, true);
                 forced = true;
                 timer.Restart();
@@ -118,6 +120,7 @@ internal static class Worker {
     }
 
     internal static void Change(Slots slots, int old, int n, bool saved, Action<string> status, Func<string, bool> ask) {
+        WindowProfiles.GuardLegacySwitch();
         status("Проверяем вход и установку Codex…");
         if (n == 0) {
             slots.CheckRecovery();

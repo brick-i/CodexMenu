@@ -10,6 +10,10 @@ internal static class Program {
     [STAThread] static void Main(string[] args) {
         string entry = Path.GetFileName(Application.ExecutablePath);
         bool corner = entry.Equals("CodexMenu.exe", StringComparison.OrdinalIgnoreCase);
+        if (corner && args.Length > 0 && args[0] == "--profile-worker") {
+            Environment.ExitCode = WindowRuntime.PackageWorker(args);
+            return;
+        }
         if (corner && args.Length == 1 && args[0] == "--status") {
             Environment.ExitCode = CornerSession.Status();
             return;
@@ -18,6 +22,17 @@ internal static class Program {
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         try {
+            if (corner && args.Length == 1 && args[0] == "--new-window") {
+                var profiles = new WindowProfiles();
+                new ThemeMonitor().Refresh();
+                using (var accounts = new CornerWindows(profiles, 0, Profile.Folder))
+                using (var picker = new AccountPicker(accounts, null)) {
+                    if (picker.ShowDialog() != DialogResult.OK) return;
+                    if (picker.SelectedPid != 0) WindowRuntime.Activate(picker.SelectedPid);
+                    else WindowRuntime.Open(profiles, picker.SelectedId, picker.Ticket);
+                }
+                return;
+            }
             if (corner) { CornerSession.Run(); return; }
             bool first;
             using (var mutex = new Mutex(true, SwitchLock, out first)) {

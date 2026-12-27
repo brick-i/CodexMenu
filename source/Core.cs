@@ -89,7 +89,23 @@ public sealed class Slots {
         return number;
     }
 
-    public string FileFor(int n) { return Path.Combine(dir, "slot-" + Valid(n) + ".json"); }
+    internal string SavedFolder(int n) { return Path.Combine(dir, "profiles", "slot-" + Valid(n)); }
+    internal string SavedHome(int n) { return Path.Combine(SavedFolder(n), "home"); }
+    internal string FlatFile(int n) { return Path.Combine(dir, "slot-" + Valid(n) + ".json"); }
+    // A saved account has exactly one sign-in file. After the user opens a saved
+    // slot in parallel, the app may refresh that file in its own CODEX_HOME.
+    public string FileFor(int n) {
+        string original = FlatFile(n);
+        string home = SavedHome(n);
+        Files.CheckFolders(home);
+        string separate = Path.Combine(home, "auth.json");
+        if (!Files.Present(separate, false)) return original;
+        if (Files.Present(original, false)) throw Conflict();
+        string markerFile = Path.Combine(SavedFolder(n), "profile.txt");
+        if (!Files.Present(markerFile, false) || Files.ReadSmall(markerFile, 64) != "CodexMenuSlot/" + n)
+            throw new IOException("Не удалось проверить сохранённый профиль. Файлы входа оставлены на месте.");
+        return separate;
+    }
 
     public int Current() {
         if (!Files.Present(marker, false)) return 1;
@@ -157,7 +173,7 @@ public sealed class Slots {
         }
     }
 
-    FileStream Lock() {
+    internal FileStream Lock() {
         Files.CheckFolders(dir);
         if (!Directory.Exists(root)) throw new IOException("Не найдена папка Codex. Сначала войдите в Codex.");
         Directory.CreateDirectory(dir);
