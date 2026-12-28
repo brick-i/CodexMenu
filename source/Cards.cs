@@ -9,16 +9,15 @@ internal sealed class AccountRow : ActionButton {
     public bool Current;
     Bitmap photo;
     string status;
-    Color badgeInk, badgeFill;
-    public Color Fill { get { return Current ? Ui.Selected : Ui.Tile; } }
+    Color statusInk;
+    public Color Fill { get { return Enabled && (Hovered || Pressed || HasFocus) ? Ui.Hover : Ui.Bg; } }
 
     public void Set(Profile card, bool current, bool saved, bool valid) {
         Card = card;
         Current = current;
         ReloadPhoto();
         status = !valid ? "Нет данных" : current ? (saved ? "Выбран" : "Нужен вход") : saved ? "Сохранён" : "Пусто";
-        badgeInk = current ? (saved ? Ui.Accent : Ui.Gold) : saved ? Ui.Ink : Ui.Sub;
-        badgeFill = current ? Ui.Tile : Ui.Hover;
+        statusInk = current ? (saved ? Ui.Accent : Ui.Gold) : Ui.Sub;
         AccessibleName = card.Number + ". " + card.Name + ", " + card.DisplayLabel + ". " + status;
         Invalidate();
     }
@@ -33,19 +32,13 @@ internal sealed class AccountRow : ActionButton {
         var g = e.Graphics;
         g.Clear(Ui.Bg);
         if (Card == null) return;
-        Color border = Current ? Ui.Accent : Ui.Edge;
-        if (Enabled && Hovered) border = Current ? Ui.Accent : Ui.Sub;
-        if (HasFocus || Pressed) border = Ui.Accent;
-        Ui.Box(g, ClientRectangle, 14, Fill, border);
-        Ui.Avatar(g, Ui.R(15, 14, 44, 44), Card, photo, Card.Name);
-        Ui.Text(g, Card.Name, Ui.R(73, 11, 232, 26), Ui.Ink, 16, true, false);
-        Ui.Text(g, Card.DisplayLabel, Ui.R(73, 37, 232, 22), Ui.Sub, 13, false, false);
-        int width = status.Length > 8 ? 100 : status.Length > 6 ? 88 : 72;
-        var badge = Ui.R(419 - width, 23, width, 26);
-        Ui.Box(g, badge, 12, badgeFill, badgeFill);
-        Ui.Text(g, status, badge, badgeInk, 12.5f, true, true);
-        using (var pen = new Pen(Ui.Edge))
-            g.DrawLine(pen, Ui.S(433), Ui.S(23), Ui.S(433), Ui.S(49));
+        Color fill = Fill;
+        if (HasFocus || Pressed || Hovered) Ui.Box(g, ClientRectangle, 10, fill, HasFocus ? Ui.Accent : fill);
+        foreach (Control edit in Controls) if (edit.BackColor != fill) edit.BackColor = fill;
+        Ui.Avatar(g, Ui.R(10, 15, 40, 40), Card, photo, Card.Name);
+        Ui.Text(g, Card.Name, Ui.R(64, 10, 250, 26), CodexTheme.Legible(Ui.Ink, fill, 4.5), 16, true, false);
+        Ui.Text(g, Card.DisplayLabel, Ui.R(64, 36, 250, 22), CodexTheme.Legible(Ui.Sub, fill, 4.5), 13, false, false);
+        Ui.Text(g, status, Ui.R(320, 15, 106, 40), CodexTheme.Legible(statusInk, fill, 4.5), 13, Current, true);
     }
 
     protected override void Dispose(bool disposing) {
@@ -71,9 +64,9 @@ internal sealed class CardEditor : ScreenForm {
         slots = source;
         photo = card.ManualPhoto();
         manualName = card.LocalName;
-        LabelAt("Карточка " + card.Number, 24, 19, 390, 36, 23, true, Ui.Ink);
+        LabelAt("Профиль " + card.Number, 24, 17, 390, 36, 22, true, Ui.Ink);
         automatic = new CheckBox { Text = "Имя и фото из ChatGPT", Checked = card.Automatic,
-            Bounds = Ui.R(26, 59, 230, 28), ForeColor = Ui.Accent, Cursor = Cursors.Hand };
+            Bounds = Ui.R(26, 59, 230, 28), ForeColor = Ui.Ink, Cursor = CodexTheme.Current.Hand ? Cursors.Hand : Cursors.Default };
         Controls.Add(automatic);
         browser = ButtonAt("Из браузера…", 272, 54, 152, 36, Kind.Normal, Import);
         Tips.SetToolTip(browser, "Открыть свой профиль ChatGPT и получить недостающие данные");
@@ -84,7 +77,7 @@ internal sealed class CardEditor : ScreenForm {
         name = Field(manualName, "Имя", 24, 256, 400, 35);
         LabelAt("Подпись или ID", 24, 315, 380, 22, 14, true, Ui.Ink);
         label = Field(card.Label, "Подпись или ID", 24, 341, 400, 75);
-        LabelAt("Подпись хранится на этом устройстве. Не вводите пароли и ключи.", 24, 393, 400, 47, 13, false, Ui.Sub);
+        LabelAt("Подпись видна только на этом устройстве. Не указывайте пароли или ключи.", 24, 393, 400, 47, 13, false, Ui.Sub);
         var cancel = ButtonAt("Отмена", 24, 463, 134, 43, Kind.Normal, () => DialogResult = DialogResult.Cancel);
         save = ButtonAt("Сохранить", 170, 463, 254, 43, Kind.Main, Save);
         name.TextChanged += (s, e) => {
@@ -112,7 +105,7 @@ internal sealed class CardEditor : ScreenForm {
         if (fromChat != null) { fromChat.Dispose(); fromChat = null; }
         if (enabled && profile.Avatar != null) fromChat = profile.Avatar.Cached();
         name.ReadOnly = enabled && chat != null && chat.Name != null;
-        name.ForeColor = name.ReadOnly ? Ui.Accent : Ui.Ink;
+        name.ForeColor = name.ReadOnly ? Ui.Sub : Ui.Ink;
         name.Text = name.ReadOnly ? chat.Name : manualName;
         choose.Enabled = !importing && fromChat == null;
         remove.Enabled = !importing && fromChat == null && (photo != null || profile.Warning != null);

@@ -216,7 +216,7 @@ internal static class Tests {
 
     [STAThread] static int Main(string[] args) {
         string output = Path.GetFullPath("obj");
-        root = Path.Combine(output, "test-" + Guid.NewGuid().ToString("N"));
+        root = Path.Combine(output, "test-" + Guid.NewGuid().ToString("N").Substring(0, 16));
         Directory.CreateDirectory(root);
         try {
             SlotTests();
@@ -227,6 +227,7 @@ internal static class Tests {
             WindowTests.Run(NewFolder(), Expect);
             ThemeTests.Run(NewFolder(), Expect);
             PipeTest();
+            if (args.Contains("--history")) HistoryTests.Run(root, Expect);
             Expect(Worker.IsApp(@"C:\Program Files\WindowsApps\OpenAI.Codex_1.2_x64__xyz\app\Codex.exe"), "package path");
             Expect(Worker.IsApp(@"D:\WindowsApps\OpenAI.ChatGPT-Desktop_1.2_x64__xyz\app\ChatGPT.exe"), "second drive");
             Expect(!Worker.IsApp(@"C:\Tools\Codex.exe"), "standalone CLI excluded");
@@ -245,8 +246,15 @@ internal static class Tests {
             return 0;
         } catch (Exception ex) { Console.Error.WriteLine(ex.ToString()); return 1; }
         finally {
-            if (Path.GetDirectoryName(Path.GetFullPath(root)) == output && Path.GetFileName(root).StartsWith("test-"))
-                Directory.Delete(root, true);
+            if (Path.GetDirectoryName(Path.GetFullPath(root)) == output && Path.GetFileName(root).StartsWith("test-")) {
+                for (int attempt = 0; Directory.Exists(root); attempt++) {
+                    try { Directory.Delete(root, true); break; }
+                    catch (IOException) {
+                        if (attempt >= 16) { Console.WriteLine("Temporary test folder still held by Windows."); break; }
+                        System.Threading.Thread.Sleep(125);
+                    }
+                }
+            }
         }
     }
 }

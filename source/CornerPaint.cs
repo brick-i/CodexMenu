@@ -65,8 +65,8 @@ internal sealed class CornerPaint {
         var flags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis |
             (wrap ? TextFormatFlags.WordBreak | TextFormatFlags.Top : TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter) |
             (center ? TextFormatFlags.HorizontalCenter : TextFormatFlags.Left);
-        float px = Math.Max(11, size + Theme.Size - 14);
-        if (wrap) px = Math.Min(14, px);
+        float px = Math.Max(size <= 13 ? 12 : 13, size + Theme.Size - 14);
+        if (wrap) px = Math.Min(15, px);
         using (var font = Theme.FontAt(px * dpi / 96f, bold))
             TextRenderer.DrawText(g, text, font, rect, ink, flags);
     }
@@ -74,7 +74,7 @@ internal sealed class CornerPaint {
         var state = g.Save();
         g.TranslateTransform(box.Left + S(x), box.Top + S(y));
         g.ScaleTransform(dpi / 96f, dpi / 96f);
-        using (var p = new Pen(ink, Theme.HighContrast ? 1.9f : 1.4f)) {
+        using (var p = new Pen(ink, Theme.HighContrast ? 2.1f : 1.55f)) {
             p.StartCap = p.EndCap = LineCap.Round;
             p.LineJoin = LineJoin.Round;
             if (type == "accounts") {
@@ -83,19 +83,41 @@ internal sealed class CornerPaint {
                 g.DrawBezier(p, 4f, -7.5f, 8f, -7f, 8f, -2f, 4f, -1.5f);
                 g.DrawBezier(p, 6f, 2f, 8f, 2.4f, 9f, 4f, 9f, 6.7f);
             } else if (type == "check") {
+                p.Width = 2;
                 g.DrawLines(p, new[] { new Point(-5, 0), new Point(-2, 3), new Point(5, -4) });
             } else if (type == "plus") {
                 g.DrawLine(p, -6, 0, 6, 0);
                 g.DrawLine(p, 0, -6, 0, 6);
             } else if (type == "close") {
-                g.DrawLine(p, -4, -4, 4, 4);
-                g.DrawLine(p, 4, -4, -4, 4);
+                g.DrawLine(p, -4.5f, -4.5f, 4.5f, 4.5f);
+                g.DrawLine(p, 4.5f, -4.5f, -4.5f, 4.5f);
             } else if (type == "previous" || type == "next") {
                 int n = type == "previous" ? 1 : -1;
                 g.DrawLines(p, new[] { new Point(2 * n, -4), new Point(-2 * n, 0), new Point(2 * n, 4) });
             } else if (type == "open") {
                 g.DrawRectangle(p, -7, -5, 14, 11);
                 g.DrawLine(p, -7, -2, 7, -2);
+            } else if (type == "chats") {
+                g.DrawArc(p, -8, -7, 6, 6, 180, 90);
+                g.DrawLine(p, -5, -7, 5, -7);
+                g.DrawArc(p, 2, -7, 6, 6, 270, 90);
+                g.DrawLine(p, 8, -4, 8, 1);
+                g.DrawArc(p, 2, -2, 6, 6, 0, 90);
+                g.DrawLines(p, new[] { new Point(5, 4), new Point(0, 4), new Point(-5, 8), new Point(-5, 4) });
+                g.DrawArc(p, -8, -2, 6, 6, 90, 90);
+                g.DrawLine(p, -8, 1, -8, -4);
+                g.DrawLine(p, -3, -1.5f, 3, -1.5f);
+            } else if (type == "search") {
+                g.DrawEllipse(p, -7, -7, 11, 11);
+                g.DrawLine(p, 2.5f, 2.5f, 7, 7);
+            } else if (type == "switch") {
+                g.DrawLine(p, -7, 0, 7, 0);
+                g.DrawLines(p, new[] { new Point(2, -5), new Point(7, 0), new Point(2, 5) });
+            } else if (type == "add-user") {
+                g.DrawEllipse(p, -6.5f, -7, 6.5f, 6.5f);
+                g.DrawBezier(p, -9, 7, -9, 1, 2, 1, 2, 7);
+                g.DrawLine(p, 3, 0, 9, 0);
+                g.DrawLine(p, 6, -3, 6, 3);
             } else if (type == "more") {
                 using (var b = new SolidBrush(ink))
                     for (int i = -1; i <= 1; i++) g.FillEllipse(b, 5 * i - 1.3f, -1.3f, 2.6f, 2.6f);
@@ -107,91 +129,167 @@ internal sealed class CornerPaint {
         g.Restore(state);
     }
 
-    internal void Pill(bool compact, bool open, bool hot, bool focused) {
-        Box(box, 13, hot ? Soft : Surface, focused ? Accent : hot ? Theme.Muted : Line);
-        Symbol("accounts", compact ? 20 : 21, 20, open ? Accent : Ink);
+    Color On(Color ink, Color fill) {
+        return CodexTheme.Legible(ink, fill, Theme.HighContrast ? 7 : 4.5);
+    }
+    void Rule(int y) {
+        using (var p = new Pen(Line, Math.Max(1f, dpi / 96f)))
+            g.DrawLine(p, box.Left + S(18), box.Top + S(y), box.Right - S(18), box.Top + S(y));
+    }
+    void Highlight(bool hot, bool focused) {
+        if (hot || focused) Box(box, 10, Soft, focused ? Accent : Soft);
+    }
+
+    internal void Pill(bool compact, bool open, bool hot, bool focused, string status) {
+        bool busy = status != null;
+        Color fill = hot ? Soft : open ? Theme.Selected : Surface;
+        Box(box, 14, fill, focused ? Accent : open ? CodexTheme.Mix(Line, Accent, .40) : hot ? Theme.Muted : Line);
+        Symbol(busy ? "more" : "accounts", compact ? 20 : 22, 20, On(open || busy ? Accent : Ink, fill));
         if (!compact) {
-            Text("Аккаунты", R(40, 0, 85, 39), 14, Ink, false, false, false);
-            Symbol(open ? "down" : "up", 134, 20, open ? Accent : Dim);
+            Text(status ?? "Аккаунты", R(37, 0, busy ? 102 : 82, 39), 14, On(Ink, fill), true, true, false);
+            if (!busy) Symbol(open ? "down" : "up", 130, 20, On(open ? Accent : Dim, fill));
         }
     }
 
     internal void Header(string title, string count) {
-        Box(box, 15, Surface, Line);
-        Text(title, R(17, 7, count == null ? 220 : 126, 34), 14, Ink, true, false, false);
-        if (count != null) Text(count, R(146, 7, 54, 35), 12, Dim, false, true, false);
-        using (var p = new Pen(Line)) g.DrawLine(p, S(14), S(47), box.Right - S(14), S(47));
+        Box(box, 16, Surface, Line);
+        Text(title, R(18, 0, count == null ? 258 : 150, 47), 16, Ink, true, false, false);
+        if (!String.IsNullOrEmpty(count)) Text(count, R(168, 1, 70, 46), 13, Dim, false, true, false);
+    }
+    internal void WindowsHeader(string counter, bool copy, bool choosing) {
+        Header(choosing ? "Кому скопировать чаты?" : "Аккаунты", null);
+        int bottom = (int)Math.Round(box.Height * 96.0 / dpi);
+        if (!String.IsNullOrEmpty(counter)) Text(counter, R(212, bottom - 41, 68, 36), 13, Dim, false, true, false);
+        Rule(bottom - (copy ? 81 : 56));
+        if (choosing) Text("Оригиналы останутся здесь", R(18, bottom - 78, 286, 34), 13, Dim, false, false, false);
     }
 
     internal void More(bool hot, bool focused) {
-        if (hot || focused) Box(box, 8, Soft, focused ? Accent : Soft);
+        Highlight(hot, focused);
         Symbol("more", 16, 16, hot ? Ink : Dim);
     }
 
     internal void CloseIcon(bool hot, bool focused) {
-        if (hot || focused) Box(box, 8, Soft, focused ? Accent : Soft);
+        Highlight(hot, focused);
         Symbol("close", 16, 16, hot ? Ink : Dim);
     }
 
-    internal void Row(CornerAccounts.Row row, bool hot, bool focused) {
-        Color fill = hot ? Soft : row.Current ? Theme.Selected : Surface;
-        if (hot || row.Current || focused) Box(box, 10, fill, focused ? Accent : fill);
-        var icon = R(9, 8, 32, 32);
-        if (row.Saved) {
-            Ui.Avatar(g, icon, row.Card, row.Photo, row.Title);
-        } else {
-            using (var pen = new Pen(Line, Math.Max(1, S(1)))) g.DrawEllipse(pen, icon);
-            Symbol(row.Current ? "accounts" : "plus", 25, 24, Dim);
+    void Identity(Profile profile, Bitmap image, string title, string detail, bool current,
+                  bool hot, bool focused, string glyph, int number) {
+        Color fill = hot || focused ? Soft : Surface;
+        Highlight(hot, focused);
+        if (profile != null) Ui.Avatar(g, R(10, 10, 36, 36), profile, image, title);
+        else Symbol(current ? "accounts" : "add-user", 28, 28, current ? Dim : Accent);
+        Text(title, R(58, 5, 210, 24), 15, On(Ink, fill), true, false, false);
+        Text(detail, R(58, 28, 210, 21), 13, On(current ? Accent : Dim, fill), false, false, false);
+        if (current) {
+            using (var brush = new SolidBrush(Theme.Accent)) g.FillEllipse(brush, R(276, 18, 20, 20));
+            Symbol("check", 286, 28, Theme.AccentInk);
         }
-        Text(row.Title, R(52, 4, 182, 21), 14, Ink, row.Current, false, false);
-        Color detail = CodexTheme.Legible(row.Current && row.Saved ? Accent : Dim, fill, 4.5);
-        Text(row.Detail, R(52, 24, 182, 19), 12, detail, false, false, false);
-        if (row.Current && row.Saved) Symbol("check", 249, 24, Accent);
-        else if (!row.Current) Text(row.Number.ToString(), R(237, 7, 24, 32), 12, Dim, false, true, false);
+        else if (number > 0) Text(number.ToString(), R(273, 8, 26, 40), 13, On(Dim, fill), false, true, false);
+        else Symbol(glyph, 286, 28, On(hot || focused ? Ink : Dim, fill));
     }
 
-    internal void WindowRow(CornerWindows.Row row, bool hot, bool focused) {
-        Color fill = hot ? Soft : row.Current ? Theme.Selected : Surface;
-        if (hot || row.Current || focused) Box(box, 10, fill, focused ? Accent : fill);
-        Ui.Avatar(g, R(9, 8, 32, 32), row.Card, row.Photo, row.Title);
-        Text(row.Title, R(52, 4, 182, 21), 14, Ink, row.Current, false, false);
-        Color detail = CodexTheme.Legible(row.Current ? Accent : Dim, fill, 4.5);
-        Text(row.Detail, R(52, 24, 182, 19), 12, detail, false, false, false);
-        if (row.Current) Symbol("check", 249, 24, Accent);
-        else if (row.ProcessId == 0) Symbol("open", 249, 24, Dim);
-        else Symbol("next", 249, 24, Ink);
+    internal void Row(CornerAccounts.Row row, bool hot, bool focused) {
+        Identity(row.Saved ? row.Card : null, row.Photo, row.Title, row.Detail, row.Current,
+                 hot, focused, null, row.Number);
+    }
+    internal void WindowRow(CornerWindows.Row row, bool choosing, bool hot, bool focused) {
+        Identity(row.Card, row.Photo, row.Title, row.Caption(choosing), row.Current, hot, focused,
+                 choosing ? "next" : row.ProcessId == 0 ? "open" : "switch", 0);
     }
 
-    internal void NewWindow(bool hot, bool focused) {
-        Color fill = hot ? Theme.AccentHover : Theme.Accent;
-        Box(box, 10, fill, focused ? Ink : fill);
-        Symbol("plus", box.Width * 48 / dpi - 54, 18, Theme.AccentInk);
-        var label = box;
-        label.X += S(10);
-        Text("Новое окно", label, 13, Theme.AccentInk, true, true, false);
+    internal void MenuItem(string glyph, string title, string key, bool hot, bool focused) {
+        Highlight(hot, focused);
+        Color fill = hot || focused ? Soft : Surface;
+        Symbol(glyph, 28, 18, On(Ink, fill));
+        Text(title, R(58, 0, key == "" ? 100 : 175, 36), 14, On(Ink, fill), false, false, false);
+        if (key != "") Text(key, R(240, 0, 61, 36), 12, On(Dim, fill), false, true, false);
+    }
+
+    internal void ChatList(CornerWindows.Row recipient, string status, string counter, bool searchFocus) {
+        Box(box, 16, Surface, Line);
+        Text("Выберите чаты", R(18, 0, 152, 47), 16, Ink, true, false, false);
+        Ui.Avatar(g, R(181, 12, 24, 24), recipient.Card, recipient.Photo, recipient.Title);
+        Text(recipient.Title, R(214, 0, 136, 47), 13, Dim, false, false, false);
+        if (counter != null) {
+            Box(R(14, 47, 372, 36), 9, Theme.Background, searchFocus ? Accent : Line);
+            Symbol("search", 34, 65, Dim);
+            Text(counter, R(49, 299, 68, 39), 13, Dim, false, true, false);
+            Rule(290);
+        }
+        if (!String.IsNullOrEmpty(status)) Text(status, R(22, 126, 356, 123), 14, Dim, false, true, true);
+    }
+
+    internal void ChatItem(ChatEntry entry, bool check, bool hot, bool focus) {
+        if (entry == null) return;
+        var fill = hot || focus ? Soft : Surface;
+        Highlight(hot, focus);
+        Box(R(12, 15, 18, 18), 5, check ? Theme.Accent : fill, check ? Theme.Accent : Theme.Muted);
+        if (check) Symbol("check", 21, 24, Theme.AccentInk);
+        Text(entry.Title, R(43, 2, 328, 23), 14, On(Ink, fill), true, false, false);
+        Text(entry.Detail, R(43, 24, 328, 20), 12, On(Dim, fill), false, false, false);
+    }
+
+    internal void ReviewCopy(CornerWindows.Row to, string number, string note, bool firstUse, string first, string second, string page) {
+        Box(box, 16, Surface, Line);
+        Text("Скопировать " + number + "?", R(18, 0, 326, 50), 17, Ink, true, false, false);
+        Ui.Avatar(g, R(20, 59, 40, 40), to.Card, to.Photo, to.Title);
+        Text(to.Title, R(72, 53, 302, 26), 16, Ink, true, false, false);
+        Text(to.ProcessId == 0 ? "Откроется новое окно" : "В уже открытое окно",
+             R(72, 79, 300, 22), 13, Dim, false, false, false);
+        Rule(110);
+        int extra = second.Length > 0 || page.Length > 0 ? 23 : 0;
+        int width = page.Length > 0 ? 205 : 331;
+        Symbol("chats", 29, 131, Dim);
+        Text(first, R(49, 119, width, 23), 14, Ink, true, false, false);
+        if (second.Length > 0) Text(second, R(49, 142, width, 23), 14, Ink, false, false, false);
+        if (page.Length > 0) Text(page, R(294, 124, 56, 36), 13, Dim, false, true, false);
+        Text(note, R(19, 153 + extra, 362, 63), 13, Dim, false, false, true);
+        if (firstUse) Text("Файл входа переместится в отдельную папку в DesktopLogins. Основной вход сохранится.",
+                           R(19, 239, 362, 58), 13, Theme.Warning, false, false, true);
     }
 
     internal void PageButton(bool next, bool enabled, bool hot, bool focused) {
-        if (hot || focused) Box(box, 9, Soft, focused ? Accent : Soft);
+        Highlight(hot, focused);
         Symbol(next ? "next" : "previous", 18, 18, enabled ? Ink : Theme.Muted);
     }
 
+    internal static string RestartNote(CornerAccounts.Row row) {
+        return row.Saved ? "Сохраните работу. Codex и ChatGPT закроются. Задачи могут прерваться." :
+            "Сохраните работу. Codex и ChatGPT закроются. После перезапуска войдите в новый аккаунт.";
+    }
+    void Summary(Profile card, Bitmap photo, string title, string subtitle, string note) {
+        if (card != null) Ui.Avatar(g, R(18, 53, 40, 40), card, photo, title);
+        else {
+            using (var brush = new SolidBrush(Theme.Selected)) g.FillEllipse(brush, R(18, 53, 40, 40));
+            Symbol("add-user", 38, 73, On(Accent, Theme.Selected));
+        }
+        Text(title, R(70, 50, 236, 24), 15, Ink, true, false, false);
+        Text(subtitle, R(70, 73, 236, 22), 13, Dim, false, false, false);
+        Text(note, R(18, 106, 288, 74), 14, Dim, false, false, true);
+    }
+    internal void Launch(WindowChoice launch) {
+        var row = launch.Row;
+        Header(row == null ? "Добавить аккаунт" : "Открыть в новом окне?", null);
+        string sub = row == null ? "Новый вход в ChatGPT" : row.Label.Length > 0 ? row.Label :
+            row.Window.Primary ? "Основной профиль" : "Сохранённый профиль";
+        Summary(row == null ? null : row.Card, row == null ? null : row.Photo, launch.Title, sub, launch.Note);
+    }
     internal void Question(CornerAccounts.Row row) {
         Header(row.Saved ? "Сменить аккаунт?" : "Добавить аккаунт?", null);
-        Text(row.Saved ? row.Title : "Новый аккаунт · Слот " + row.Number, R(16, 56, 254, 25), 15, Ink, true, false, false);
-        string body = "Сохраните работу. Codex и ChatGPT закроются. Задачи могут прерваться.";
-        if (!row.Saved) body += "\nПосле перезапуска войдите в новый аккаунт.";
-        Text(body, R(16, 88, 254, 99), 13, Dim, false, false, true);
+        Summary(row.Saved ? row.Card : null, row.Photo, row.Saved ? row.Title : "Аккаунт " + row.Number,
+                "С перезапуском приложения", RestartNote(row));
     }
     internal void Problem(string message) {
         Header("Проверьте вход", null);
-        Text(message, R(16, 62, 254, 112), 13, Dim, false, false, true);
+        Text(message, R(18, 57, 288, 117), 14, Dim, false, false, true);
     }
-
     internal void Action(string label, bool primary, bool hot, bool focused) {
-        Color fill = primary ? hot ? Theme.AccentHover : Theme.Accent : hot ? Line : Soft;
-        Box(box, 9, fill, focused ? Ink : fill);
-        Text(label, box, 13, primary ? Theme.AccentInk : Ink, true, true, false);
+        Color fill = primary ? hot ? Theme.AccentHover : Theme.Accent : hot ? Soft : Surface;
+        Color ink = On(primary ? Theme.AccentInk : Ink, fill);
+        Box(box, 10, fill, focused ? ink : primary ? fill : Line);
+        Text(label, box, 14, ink, true, true, false);
     }
 }
 
@@ -199,7 +297,25 @@ internal sealed class CornerButton : Button {
     internal Action Pressing;
     readonly Action<CornerPaint, bool, bool> draw;
     int dpi;
-    bool hover;
+    bool hover, down;
+    bool marked;
+    internal void MarkChecked(bool value) {
+        if (marked == value) return;
+        marked = value;
+        if (IsHandleCreated) AccessibilityNotifyClients(AccessibleEvents.StateChange, -1);
+    }
+    protected override AccessibleObject CreateAccessibilityInstance() {
+        return AccessibleRole == AccessibleRole.CheckButton ? new CheckInfo(this) : base.CreateAccessibilityInstance();
+    }
+    sealed class CheckInfo : ControlAccessibleObject {
+        readonly CornerButton owner;
+        internal CheckInfo(CornerButton button) : base(button) { owner = button; }
+        public override AccessibleStates State {
+            get { return base.State | (owner.marked ? AccessibleStates.Checked : AccessibleStates.None); }
+        }
+        public override string DefaultAction { get { return owner.marked ? "Снять выбор" : "Выбрать"; } }
+        public override void DoDefaultAction() { owner.PerformClick(); }
+    }
     internal CornerButton(Rectangle bounds, int scale, string label, Action click, Action<CornerPaint, bool, bool> render) {
         dpi = scale;
         draw = render;
@@ -220,9 +336,20 @@ internal sealed class CornerButton : Button {
         base.WndProc(ref m);
     }
     protected override void OnMouseDown(MouseEventArgs e) {
-        if (e.Button == MouseButtons.Left && Pressing != null) Pressing();
+        if (e.Button == MouseButtons.Left) {
+            if (Pressing != null) Pressing();
+            down = true;
+            Invalidate();
+        }
         base.OnMouseDown(e);
     }
+    protected override void OnMouseUp(MouseEventArgs e) { down = false; Invalidate(); base.OnMouseUp(e); }
+    protected override void OnMouseCaptureChanged(EventArgs e) {
+        if (!Capture) { down = false; Invalidate(); }
+        base.OnMouseCaptureChanged(e);
+    }
+    protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
+    protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
     internal void ApplyTheme() {
         BackColor = CornerPaint.Surface;
         Cursor = TabStop && CodexTheme.Current.Hand ? Cursors.Hand : Cursors.Default;
@@ -232,6 +359,6 @@ internal sealed class CornerButton : Button {
     protected override void OnMouseLeave(EventArgs e) { hover = false; base.OnMouseLeave(e); Invalidate(); }
     protected override void OnPaint(PaintEventArgs e) {
         e.Graphics.Clear(BackColor);
-        draw(new CornerPaint(e.Graphics, ClientRectangle, dpi), Enabled && hover, Focused && ShowFocusCues);
+        draw(new CornerPaint(e.Graphics, ClientRectangle, dpi), Enabled && hover, Enabled && (down || (Focused && ShowFocusCues)));
     }
 }

@@ -55,11 +55,12 @@ internal sealed class CornerSession : IDisposable {
                               Switch, Settings, Options);
         form.Popup.LoadWindows = () => new CornerWindows(new WindowProfiles(), host.TargetProcess, Profile.Folder);
         form.Popup.OpenWindow = OpenWindow;
+        form.Popup.CopyChats = CopyChats;
         form.VisibleChanged += (s, e) => {
             if (form.Visible) showing.Set(); else showing.Reset();
         };
         menu = new ContextMenuStrip { ShowImageMargin = false, Renderer = new CornerMenuRenderer() };
-        menu.Items.Add("Новое окно", null, (s, e) => OpenWindow(0, 0));
+        var picker = menu.Items.Add("Новое окно…", null, (s, e) => PickWindow());
         var legacy = menu.Items.Add("Смена входа с перезапуском…", null, (s, e) => {
             if (!busy && !opening && form.Visible) {
                 lostFocus = false;
@@ -74,6 +75,7 @@ internal sealed class CornerSession : IDisposable {
         menu.Items.Add("Закрыть Codex Menu", null, (s, e) => Stop());
         menu.Opening += (s, e) => {
             e.Cancel = busy || stopping || opening;
+            picker.Text = form.Visible ? "Аккаунты" : "Новое окно…";
             legacy.Visible = form.Visible;
             move.Text = left ? "Переместить вправо" : "Переместить влево";
         };
@@ -149,25 +151,35 @@ internal sealed class CornerSession : IDisposable {
         if (!form.Visible) form.Show();
     }
 
-    async void OpenWindow(int id, int processId) {
+    // The standalone chooser is only needed when the tray has no visible host.
+    void PickWindow() {
+        if (busy || stopping || opening) return;
+        if (form.Visible) {
+            lostFocus = false;
+            form.Popup.OpenList();
+            return;
+        }
+        busy = true;
+        int id, pid;
+        SavedLaunch ticket;
+        try {
+            using (var accounts = new CornerWindows(new WindowProfiles(), 0, Profile.Folder))
+            using (var picker = new AccountPicker(accounts, null)) {
+                if (picker.ShowDialog() != DialogResult.OK) return;
+                id = picker.SelectedId;
+                pid = picker.SelectedPid;
+                ticket = picker.Ticket;
+            }
+        } catch (Exception ex) { Notify(ex); return; }
+        finally { busy = false; events.Request(); }
+        OpenWindow(id, pid, ticket);
+    }
+
+    async void OpenWindow(int id, int processId, SavedLaunch ticket) {
         if (busy || stopping || opening) return;
         opening = true;
         try {
             var profiles = new WindowProfiles();
-            SavedLaunch ticket = null;
-            if (processId == 0) {
-                int current = form.Visible ? host.TargetProcess : 0;
-                busy = true;
-                form.Dismiss();
-                using (var accounts = new CornerWindows(profiles, current, Profile.Folder))
-                using (var picker = new AccountPicker(accounts, id == 0 ? (int?)null : id)) {
-                    if (picker.ShowDialog() != DialogResult.OK) return;
-                    id = picker.SelectedId;
-                    processId = picker.SelectedPid;
-                    ticket = picker.Ticket;
-                }
-                busy = false;
-            }
             if (processId != 0) {
                 if (profiles.ForProcess(processId).Id != id)
                     throw new System.IO.IOException("Список окон изменился. Откройте его заново.");
@@ -176,13 +188,46 @@ internal sealed class CornerSession : IDisposable {
                 return;
             }
             form.Popup.Dismiss();
+            form.StatusText = "Запуск…";
             form.Enabled = false;
             tray.Text = "Codex Menu · Запуск окна…";
             await Task.Run(() => WindowRuntime.Open(profiles, id, ticket));
             themeProcess = 0;
         } catch (Exception ex) { form.Popup.Dismiss(); Notify(ex); }
         finally {
-            busy = false;
+            form.StatusText = null;
+            form.Enabled = true;
+            tray.Text = "Codex Menu · Аккаунты";
+            opening = false;
+            events.Request();
+        }
+    }
+
+    async void CopyChats(ChatRoute route, ChatEntry[] chats) {
+        if (busy || stopping || opening || chats.Length == 0) return;
+        opening = true;
+        int completed = 0;
+        try {
+            form.StatusText = chats.Length == 1 ? "Копирую…" : "Чаты 0/" + chats.Length;
+            form.Enabled = false;
+            tray.Text = "Codex Menu · Копирование чатов";
+            await Task.Run(() => ChatTransfer.Copy(route, chats, n => {
+                completed = n;
+                form.Invoke((Action)(() => {
+                    form.StatusText = n < chats.Length ? "Чаты " + n + "/" + chats.Length :
+                        route.Opens && !route.FirstUse ? "Запуск…" : "Готово";
+                    tray.Text = "Codex Menu · Скопировано " + n + " из " + chats.Length;
+                }));
+            }));
+            tray.ShowBalloonTip(5000, "Codex Menu", "Скопировано чатов — " + completed +
+                ". Найдите их по слову «Копия» в другом профиле.", ToolTipIcon.Info);
+            themeProcess = 0;
+        } catch (Exception ex) {
+            string note = ex is System.IO.IOException ? ex.Message : "Не удалось завершить копирование.";
+            Notify(new System.IO.IOException(note + "\n\nПодтверждено копий — " + completed + " из " + chats.Length +
+                ". Проверьте другой профиль перед повтором. Оригиналы сохранены."));
+        } finally {
+            form.StatusText = null;
             form.Enabled = true;
             tray.Text = "Codex Menu · Аккаунты";
             opening = false;

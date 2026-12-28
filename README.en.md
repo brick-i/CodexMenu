@@ -2,9 +2,9 @@
 
 # Codex Menu 1.1
 
-Use multiple Codex accounts at the same time in separate ChatGPT windows on Windows. The **Аккаунты** (Accounts) button appears at the bottom right of the active window. The menu shows available ChatGPT names and photos, marks the current account and follows each profile’s theme.
+Use multiple Codex accounts side by side in separate ChatGPT windows on Windows. Choose an account and confirm a launch directly in **Аккаунты** (Accounts). You can also copy selected chats from the active profile. Each profile keeps its own sign-in, settings and history.
 
-**[Download Codex Menu 1.1 for Windows](https://github.com/brick-i/CodexMenu/releases/download/v1.1.0/CodexMenu-1.1.zip)** · [SHA-256](https://github.com/brick-i/CodexMenu/releases/download/v1.1.0/CodexMenu-1.1.zip.sha256) · [All releases](https://github.com/brick-i/CodexMenu/releases)
+**[Download Codex Menu 1.1 for Windows](https://github.com/brick-i/CodexMenu/releases/download/v1.1/CodexMenu-1.1.zip)** · [SHA-256](https://github.com/brick-i/CodexMenu/releases/download/v1.1/CodexMenu-1.1.zip.sha256) · [All releases](https://github.com/brick-i/CodexMenu/releases)
 
 ![Accounts in dark mode](docs/corner.png) ![Accounts in light mode](docs/corner-light.png)
 
@@ -13,32 +13,47 @@ Use multiple Codex accounts at the same time in separate ChatGPT windows on Wind
 You need Windows, ChatGPT with Codex from the Microsoft Store (the `OpenAI.Codex` package), Windows PowerShell and .NET Framework 4.8. No administrator privileges are required. Saved sign-ins require file-based Codex credential storage. The interface is in Russian.
 
 1. Quit any earlier version of Codex Menu from the system tray. Extract the entire ZIP into a new folder and run **`CodexMenu.exe`**. Open the main ChatGPT window.
-2. Click **Аккаунты** (Accounts), then **Новое окно** (New window). The **Выберите аккаунт** (Choose an account) dialog opens.
-3. Choose a saved account and click **Открыть** (Open). Clicking a name directly in the menu preselects it in the dialog.
-4. To add a new sign-in, choose **Войти в другой аккаунт** (Sign in with another account), then **Перейти ко входу** (Continue to sign-in). Finish signing in through ChatGPT. Check which account your browser is using.
+2. Click **Аккаунты** (Accounts) in the lower right. A check marks the current account. Select another name.
+3. An open account brings its window to the front. Otherwise, check the name and click **Открыть** (Open). **Отмена** (Cancel) returns to the same row.
+4. For a fresh sign-in choose **Добавить аккаунт** (Add account), then **Перейти ко входу** (Continue to sign-in). Finish in ChatGPT and check which account your browser is using.
 
-![Choosing a saved account with fictional sample data](docs/picker.png)
+![Inline launch confirmation with fictional profiles](docs/picker.png)
 
-The first window stays open. For an account that is already running, choose **Перейти** (Go to account). Repeat these steps for more accounts. Codex Menu imposes no fixed limit on concurrent profiles. The practical limit depends on your computer. Each page shows up to four entries. Use the arrows, the mouse wheel in the menu, or <kbd>Page Up</kbd> and <kbd>Page Down</kbd>.
+The first window stays open. The number of simultaneous profiles depends on your computer’s resources. Each page shows up to four accounts. Use the arrows, mouse wheel, <kbd>Page Up</kbd> or <kbd>Page Down</kbd>.
 
 Parallel launch depends on Microsoft Store app behavior. Codex Menu starts the installed client in its package context. Each extra profile has its own `CODEX_HOME`, local database and application data directory. All processes run under the same Windows user and can access the same project files. Use separate working copies for concurrent edits to the same project.
 
+## Copy selected chats
+
+1. In the **source window**, choose **Аккаунты → Копировать чаты** (Accounts → Copy chats), or press <kbd>Ctrl</kbd> + <kbd>T</kbd> in the menu. Choose the destination. If you have only one profile, add another and sign in first.
+2. Search by chat title or project folder. Check the conversations you want. Selections stay checked when you search or change pages.
+3. Click **Далее** (Next). Check the recipient and chat titles. Use the arrows to review more than two titles. Choose **Скопировать** (Copy) or **Открыть и скопировать** (Open and copy). Use **Назад** (Back) to revise your selection.
+4. Look for **Копия · …** (Copy) in the destination profile. Reopen the list if it has not refreshed. A running profile keeps its existing window.
+
+![Selecting individual chats](docs/chats.png) ![Reviewing the recipient and selection](docs/review.png)
+
+For a closed account, you can also click its name and choose **Выбрать чаты** (Choose chats) before launching it. **Открыть** (Open) alone keeps the histories separate.
+
+**Review sensitive text before copying.** The recipient gets the text of your messages and Codex replies, including any personal details in that text. Attachments, images, tool output, settings and project files stay in the source profile. Copies and originals evolve independently. Repeating the operation creates additional copies. Check the destination before retrying an interrupted operation.
+
+This feature covers local, unarchived Codex chats visible to the active account. It excludes cloud conversations on the ChatGPT website. Codex Menu uses the [local Codex app server](https://developers.openai.com/codex/app-server/) to create a fresh thread in the destination profile. It checks the new session file for an empty history, appends the selected text and verifies that the copy can be read. Compatibility depends on the Codex version and local history format.
+
 ## Controls
 
-- Click **Аккаунты** again, click the close icon, or press <kbd>Esc</kbd> to dismiss the list. <kbd>F5</kbd> refreshes profile data. <kbd>Ctrl</kbd> + <kbd>N</kbd> opens the account picker from the list.
+- Click **Аккаунты** again or use the close icon to dismiss the list. <kbd>Esc</kbd> goes back one step or closes the menu. <kbd>F5</kbd> refreshes profiles. <kbd>Ctrl</kbd> + <kbd>N</kbd> offers a fresh sign-in. In the chat list, <kbd>Ctrl</kbd> + <kbd>F</kbd> focuses search and <kbd>Space</kbd> selects a row.
 - Narrow windows show a compact two-person icon. The button hides when you switch to another application. If you cannot see it, maximize ChatGPT and check that Codex Menu is running.
 - Use the three-dot menu or right-click the button to open settings, move the button to the left, or quit Codex Menu. Quitting the utility leaves ChatGPT running. The utility does not enable automatic startup.
-- Choose **Новое окно** from the tray even when the main window is closed. You can also create a shortcut to `CodexMenu.exe --new-window`.
+- From the tray you can still use **Новое окно…** (New window) when the main window is closed. The tray and the shortcut `CodexMenu.exe --new-window` retain the standalone picker outside ChatGPT.
 
 ## Upgrading from 1.0 and using saved sign-ins
 
-The first time you open a saved slot in a separate window, the dialog explains the file move. After confirmation, Codex Menu moves only the selected inactive sign-in from `DesktopLogins\slot-N.json` to `DesktopLogins\profiles\slot-N\home\auth.json`. The main `auth.json` stays in place. Version 1.1 reads the current file in the profile on future launches. An expired session may require you to sign in again.
+The first time you open a saved slot in a separate window, the menu explains the file move. After confirmation, Codex Menu moves only the selected inactive sign-in from `DesktopLogins\slot-N.json` to `DesktopLogins\profiles\slot-N\home\auth.json`. The main `auth.json` stays in place. Version 1.1 reads the current file in the profile on future launches. An expired session may require you to sign in again.
 
 The three-dot menu includes **Смена входа с перезапуском…** (Switch with restart). Its four slots share the main profile’s local history. Use <kbd>1</kbd> to <kbd>4</kbd> to select a slot. **Добавить аккаунт** (Add account) fills an empty slot. Profiles added through **Войти в другой аккаунт** are managed separately.
 
 **Save your work before using Switch with restart.** Fully exit extra profiles, including any running in the system tray. Switching is blocked while they are running. After confirmation, Codex Menu asks the client to close. If processes remain after eight seconds, the utility asks for separate permission to force them to quit. Declining cancels the switch.
 
-Avoid running older versions alongside 1.1. If you have installed a project action, update it using `Setup.exe`. Earlier builds cannot locate relocated sign-ins or protect concurrent windows.
+Quit the previous utility from the tray before updating. This 1.1 build has file version `1.1.0.1`. The [previous build](https://github.com/brick-i/CodexMenu/releases/tag/v1.1.0) is still available. Update installed project actions through `Setup.exe`.
 
 ## Appearance, names and photos
 
@@ -96,6 +111,6 @@ Run both commands from the repository root in PowerShell.
 .\source\test.cmd --preview
 ```
 
-The build produces `CodexMenu.exe`, `Setup.exe` and `Menu.exe`. The first two share one binary and choose their mode by file name. Tests use fictional profiles and a local image server. The `--preview` flag adds UI checks and saves test window screenshots in `source\obj`.
+The build produces `CodexMenu.exe`, `Setup.exe` and `Menu.exe`. The first two share one executable and select a mode by filename. Tests use fictional profiles. The `--preview` option checks the UI and saves test renders in `source\obj`. For a local copy test with disposable profiles, set `$env:CODEXMENU_TEST_CLI = (Get-Command codex.exe).Source` for the Microsoft Store CLI and run `.\source\test.cmd --history --preview`.
 
 Codex Menu is an unofficial utility with no affiliation with OpenAI.

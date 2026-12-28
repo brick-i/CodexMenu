@@ -6,34 +6,51 @@ using System.Linq;
 // One snapshot per menu opening. Read display data and decode photos for just one page.
 internal sealed class CornerWindows : IDisposable {
     internal const int PageSize = 4;
-    internal const int Footer = 48;
+    internal const int Footer = 76;
     internal sealed class Row : IDisposable {
         internal readonly WindowProfile Window;
         internal readonly int ProcessId;
-        internal readonly bool Current;
-        internal readonly string Title, Detail;
+        internal readonly bool Current, SignedIn;
+        internal readonly string LoginStamp;
+        internal readonly string Title, Detail, Label;
         internal readonly Profile Card;
         internal readonly SavedLaunch Ticket;
+        readonly Slots slots;
+        readonly string stamp;
         internal System.Drawing.Bitmap Photo;
         internal Row(WindowProfile window, int pid, int current, string cards, Slots main) {
             Window = window;
             ProcessId = pid;
             Current = pid != 0 && pid == current;
-            var slots = window.Primary || window.Saved ? main : new Slots(window.Home);
+            slots = window.Primary || window.Saved ? main : new Slots(window.Home);
             int number = window.Saved ? -window.Id : slots.Current();
             bool present = slots.Exists(number);
+            SignedIn = present;
             if (window.Saved && pid == 0) Ticket = SavedLaunch.Inspect(main, number);
+            if (present) LoginStamp = ChatRoute.Stamp(window.Saved ? main.FileFor(number) : slots.live);
+            if (pid == 0 && Ticket == null) stamp = slots.ProfileStamp();
             Card = Profile.Load(number, window.Primary || window.Saved ? cards : Path.Combine(window.Root, "card"), slots);
             if (Ticket != null) Ticket.Validate(main);
             string name = Card.Name;
             bool named = !String.IsNullOrEmpty(name) && name != "Аккаунт " + number;
             Title = named ? name : window.Primary && !present ? "Основной аккаунт" :
                 window.Primary || window.Saved ? "Аккаунт " + number : window.Title;
-            string label = Card.Label == "Локальный " + number ? "" : Card.Label;
-            string status = Current ? "Текущий аккаунт" : pid != 0 ? "Перейти к аккаунту" :
-                !present ? "Продолжить вход" : "Открыть отдельно";
-            Detail = label.Length > 0 ? status + " · " + label : status;
+            Label = Card.Label == "Локальный " + number ? "" : Card.Label;
+            string status = Current ? "Текущий аккаунт" : pid != 0 ? "Перейти к окну" :
+                !present ? "Продолжить вход" : "Открыть в новом окне";
+            Detail = Label.Length > 0 ? status + " · " + Label : status;
             Photo = Card.Photo();
+        }
+        internal void ValidateLaunch() {
+            if (Current || ProcessId != 0) throw new IOException("Этот аккаунт уже открыт.");
+            if (Ticket != null) { Ticket.Validate(slots); return; }
+            if (stamp == "!" || stamp != slots.ProfileStamp() || slots.Pending)
+                throw new IOException("Данные аккаунта изменились. Нажмите F5 и выберите аккаунт заново.");
+        }
+        internal string Caption(bool choosing) {
+            if (!choosing) return Detail;
+            return Current ? "Чаты из этого аккаунта" : !SignedIn ? "Сначала войдите в аккаунт" :
+                   ProcessId == 0 ? "Скопировать и открыть" : "Скопировать в это окно";
         }
         internal void RefreshPhoto() {
             var next = Card.Photo();
@@ -52,10 +69,14 @@ internal sealed class CornerWindows : IDisposable {
     readonly string cards;
     readonly Slots main;
     readonly int target;
+    internal readonly WindowProfile Sender;
+    internal readonly string SenderStamp;
+    internal readonly int SenderPid;
     internal readonly List<Row> Rows = new List<Row>();
     internal int Page { get; private set; }
     internal int Pages { get { return (windows.Count - 1) / PageSize + 1; } }
-    internal int Height { get { return CornerLayout.ListHeight(Math.Min(PageSize, windows.Count)) + Footer; } }
+    internal bool CanCopy { get { return Count > 1 && SenderStamp != null; } }
+    internal int Height { get { return CornerLayout.ListHeight(Rows.Count) + (CanCopy ? Footer : 52); } }
     internal string Counter {
         get { return Pages > 1 ? (Page + 1) + "/" + Pages : ""; }
     }
@@ -96,6 +117,11 @@ internal sealed class CornerWindows : IDisposable {
         processes[1] = current != 0 && !extra.Contains(current) ? current :
             visibleApps.Value.FirstOrDefault(pid => !extra.Contains(pid));
         int index = windows.FindIndex(w => current != 0 && processes[w.Id] == current);
+        if (index >= 0) {
+            Sender = windows[index];
+            SenderPid = current;
+            SenderStamp = ChatRoute.Stamp(Path.Combine(Sender.Home, "auth.json"));
+        }
         ShowPage(Math.Max(0, index) / PageSize);
     }
 
@@ -123,4 +149,23 @@ internal sealed class CornerWindows : IDisposable {
         Rows.Clear();
     }
     public void Dispose() { Clear(); }
+}
+
+// A null row explicitly requests a fresh sign-in. A null choice means no pending launch.
+internal sealed class WindowChoice {
+    internal readonly CornerWindows.Row Row;
+    internal WindowChoice(CornerWindows.Row row) { Row = row; }
+    internal int Id { get { return Row == null ? 0 : Row.Window.Id; } }
+    internal SavedLaunch Ticket { get { return Row == null ? null : Row.Ticket; } }
+    internal string Title { get { return Row == null ? "Другой аккаунт" : Row.Title; } }
+    internal string ActionText { get { return Row == null ? "Перейти ко входу" : "Открыть"; } }
+    internal string Note {
+        get {
+            if (Row == null) return "Войдите в ChatGPT в новом окне. Проверьте, какой аккаунт выбран в браузере.";
+            if (Ticket != null && Ticket.FirstUse)
+                return "Файл входа переместится в отдельную папку в DesktopLogins. Основной вход сохранится.";
+            return "Профиль откроется в отдельном окне. Текущий сеанс останется открыт.";
+        }
+    }
+    internal void Validate() { if (Row != null) Row.ValidateLaunch(); }
 }

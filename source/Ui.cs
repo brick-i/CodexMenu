@@ -44,9 +44,27 @@ internal static class Ui {
         }
     }
 
+    internal static string Initials(string name, int number) {
+        if (String.IsNullOrWhiteSpace(name)) return "?";
+        if (name == "Аккаунт " + number) return number.ToString();
+        if (name.StartsWith("Профиль ", StringComparison.Ordinal)) {
+            int index;
+            if (Int32.TryParse(name.Substring(8), out index) && index > 0 && index < 1000)
+                return index.ToString();
+        }
+        var words = name.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+        string first = StringInfo.GetNextTextElement(words[0]);
+        if (words.Length > 1) first += StringInfo.GetNextTextElement(words[words.Length - 1]);
+        return first.ToUpperInvariant();
+    }
+
     public static void Avatar(Graphics g, Rectangle rect, Profile card, Bitmap photo, string name) {
-        Color fill = CodexTheme.Mix(Theme.Surface, Theme.Accent, .15 + (card.Number - 1) * .035);
-        Color letterInk = CodexTheme.Legible(Theme.AccentText, fill, 4.5);
+        // The tint follows the profile theme. Initials remain stable across pages.
+        Color neutral = CodexTheme.Mix(Theme.Surface, Theme.Ink, Theme.Dark ? .10 : .08);
+        int tint = String.IsNullOrEmpty(name) ? 0 : name[0] % 4;
+        Color fill = CodexTheme.Mix(neutral, Theme.Accent, .055 + tint * .046);
+        Color letterInk = CodexTheme.Legible(CodexTheme.Mix(Theme.Ink, Theme.AccentText, .45),
+                                              fill, Theme.HighContrast ? 7 : 4.5);
         g.SmoothingMode = SmoothingMode.AntiAlias;
         using (var background = new SolidBrush(fill)) g.FillEllipse(background, rect);
         if (photo != null) {
@@ -59,9 +77,9 @@ internal static class Ui {
             }
             g.Restore(state);
         } else {
-            string letter = String.IsNullOrWhiteSpace(name) ? "?" : StringInfo.GetNextTextElement(name.Trim()).ToUpperInvariant();
-            if (name == "Аккаунт " + card.Number) letter = card.Number.ToString();
-            Text(g, letter, rect, letterInk, rect.Width / Scale * .45f, true, true);
+            string label = Initials(name, card.Number);
+            int length = new StringInfo(label).LengthInTextElements;
+            Text(g, label, rect, letterInk, rect.Width / Scale * (length == 1 ? .44f : length == 2 ? .35f : .30f), true, true);
         }
     }
 
@@ -118,14 +136,15 @@ internal class ActionButton : Button {
         bool quiet = Kind == Kind.Edit || Kind == Kind.Quiet || Kind == Kind.Refresh;
         Color bg = main ? CodexTheme.Current.Accent : quiet ? BackColor : Ui.Tile;
         Color fg = main ? CodexTheme.Current.AccentInk : Kind == Kind.Remove ? Ui.Red : quiet ? Ui.Sub : Ui.Ink;
-        if (!Enabled) { bg = quiet ? BackColor : Ui.Tile; fg = CodexTheme.Current.Muted; }
+        if (!Enabled) { bg = quiet ? BackColor : Ui.Tile; fg = Ui.Sub; }
         else if (Pressed) bg = main ? CodexTheme.Current.AccentHover : Ui.Edge;
         else if (Hovered || HasFocus) {
             bg = main ? CodexTheme.Current.AccentHover : Ui.Hover;
             if (quiet) fg = Ui.Ink;
         }
-        var border = HasFocus ? Ui.Ink : main || quiet ? bg : Ui.Edge;
-        Ui.Box(g, ClientRectangle, 9, bg, border);
+        fg = CodexTheme.Legible(fg, bg, 4.5);
+        var border = HasFocus ? fg : main || quiet ? bg : Ui.Edge;
+        Ui.Box(g, ClientRectangle, 10, bg, border);
         if (Kind == Kind.Edit || Kind == Kind.Refresh)
             Ui.Glyph(g, Kind == Kind.Edit ? "edit" : "refresh", Width / 2, Height / 2, fg);
         else Ui.Text(g, Text, ClientRectangle, fg, 14, true, true);

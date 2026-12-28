@@ -15,6 +15,16 @@ internal sealed class CornerForm : Form {
     readonly CornerButton pill;
     Rectangle host;
     bool left, closeOnRelease;
+    string statusText;
+    internal string StatusText {
+        get { return statusText; }
+        set {
+            if (value == statusText) return;
+            statusText = value;
+            pill.AccessibleName = value ?? (Expanded ? "Свернуть аккаунты" : "Аккаунты");
+            pill.Invalidate();
+        }
+    }
 
     internal CornerForm(Func<CornerAccounts> source, Action<CornerAccounts, int> switchAccount,
                         Action showSettings, Action showOptions) {
@@ -28,7 +38,7 @@ internal sealed class CornerForm : Form {
         BackColor = CornerPaint.Surface;
         Popup = new CornerPopup(source, switchAccount, showSettings, showOptions);
         pill = new CornerButton(Rectangle.Empty, 96, "Аккаунты", Toggle,
-            (p, h, f) => p.Pill(Frame != null && Frame.Compact, Expanded, h, f));
+            (p, h, f) => p.Pill(Frame != null && Frame.Compact, Expanded, h, f, StatusText));
         pill.TabStop = false;
         // Focus may move to the host before Button.Click fires. Freeze the intent on
         // press and make closing idempotent even if the popup is already gone.
@@ -74,7 +84,7 @@ internal sealed class CornerForm : Form {
         if (resize) {
             pill.SetScale(dpi);
             pill.Bounds = ClientRectangle;
-            using (var shape = Brand.Round(ClientRectangle, Frame.Px(13))) Region = new Region(shape);
+            using (var shape = Brand.Round(ClientRectangle, Frame.Px(14))) Region = new Region(shape);
             pill.Invalidate();
         }
         Popup.Follow(area, dpi, alignLeft);
@@ -95,7 +105,7 @@ internal sealed class CornerForm : Form {
     }
 }
 
-internal sealed class CornerPopup : Form {
+internal sealed partial class CornerPopup : Form {
     readonly Func<CornerAccounts> load;
     readonly Action<CornerAccounts, int> commit;
     readonly Action settings;
@@ -105,14 +115,15 @@ internal sealed class CornerPopup : Form {
     CornerAccounts accounts;
     CornerWindows windows;
     internal Func<CornerWindows> LoadWindows;
-    internal Action<int, int> OpenWindow;
+    internal Action<int, int, SavedLaunch> OpenWindow;
+    WindowChoice launch;
     CornerAccounts.Row choice;
     string problem;
     Rectangle host;
     int dpi;
     bool left;
     internal bool Expanded { get { return accounts != null || windows != null || problem != null; } }
-    internal bool Confirming { get { return choice != null; } }
+    internal bool Confirming { get { return choice != null || launch != null; } }
     internal CornerLayout Frame { get; private set; }
 
     internal CornerPopup(Func<CornerAccounts> source, Action<CornerAccounts, int> switchAccount,
@@ -155,7 +166,8 @@ internal sealed class CornerPopup : Form {
     }
 
     CornerLayout LayoutForState() {
-        int h = !Expanded ? 0 : Confirming || problem != null ? 230 :
+        if (route != null) return new CornerLayout(host, dpi, left, ChatHeight, ChatWidth);
+        int h = !Expanded ? 0 : OfferChats ? CornerLayout.ConfirmHeight + 44 : Confirming || problem != null ? CornerLayout.ConfirmHeight :
             windows != null ? windows.Height : CornerLayout.ListHeight(accounts.Rows.Count);
         return new CornerLayout(host, dpi, left, h);
     }
@@ -169,10 +181,13 @@ internal sealed class CornerPopup : Form {
     }
 
     void Forget() {
+        ForgetChats();
+        choosingRecipient = false;
         if (pictures != null) { pictures.Cancel(); pictures.Dispose(); pictures = null; }
         if (accounts != null) { accounts.Dispose(); accounts = null; }
         if (windows != null) { windows.Dispose(); windows = null; }
         choice = null;
+        launch = null;
         problem = null;
         confirmation.Reset();
     }
@@ -208,7 +223,7 @@ internal sealed class CornerPopup : Form {
     }
 
     void Page(int change) {
-        if (windows == null || windows.Page + change < 0 || windows.Page + change >= windows.Pages) return;
+        if (Confirming || windows == null || windows.Page + change < 0 || windows.Page + change >= windows.Pages) return;
         try {
             pictures.Cancel();
             pictures.Dispose();
@@ -254,16 +269,35 @@ internal sealed class CornerPopup : Form {
         } catch (Exception ex) { Forget(); problem = ex.Message; }
         Rebuild();
     }
+    void ChooseWindow(CornerWindows.Row row) {
+        if (windows == null || Confirming || (row != null && row.Current)) return;
+        if (choosingRecipient) { if (row != null) ChooseChats(row); return; }
+        if (row != null && row.ProcessId != 0) {
+            OpenWindow(row.Window.Id, row.ProcessId, null);
+            return;
+        }
+        launch = new WindowChoice(row);
+        confirmation.Restart();
+        Rebuild();
+    }
+
     void Back() {
+        object target = launch != null ? (object)launch.Row ?? "add" : (object)choice;
+        launch = null;
         choice = null;
         confirmation.Reset();
-        Rebuild();
+        Rebuild(target);
     }
 
     void Confirm() {
         // A second mouse-up from double-clicking a row must never confirm the restart.
-        if (choice == null || confirmation.ElapsedMilliseconds < SystemInformation.DoubleClickTime) return;
+        if (!Confirming || confirmation.ElapsedMilliseconds < SystemInformation.DoubleClickTime) return;
         try {
+            if (launch != null) {
+                launch.Validate();
+                OpenWindow(launch.Id, 0, launch.Ticket);
+                return;
+            }
             accounts.Validate(choice.Number);
             commit(accounts, choice.Number);
         } catch (Exception ex) { Forget(); problem = ex.Message; Rebuild(); }
@@ -275,68 +309,107 @@ internal sealed class CornerPopup : Form {
         return control;
     }
 
+    Rectangle Area(int x, int y, int width, int height) {
+        return Rectangle.FromLTRB(Frame.Px(x), Frame.Px(y), Frame.Px(x + width), Frame.Px(y + height));
+    }
+
+    Rectangle RowBounds(int y) {
+        return Area(CornerLayout.RowInset, y, CornerLayout.RowWidth, CornerLayout.RowHeight);
+    }
     void BuildWindows() {
         int y = CornerLayout.RowTop;
         foreach (var item in windows.Rows) {
             var row = item;
-            var rect = new Rectangle(Frame.Px(9), Frame.Px(y), Frame.Px(268), Frame.Px(48));
-            Button(rect, row.Title + ", " + row.Detail, row.Current ? null :
-                (Action)(() => OpenWindow(row.Window.Id, row.ProcessId)), (p, h, f) => p.WindowRow(row, h, f));
+            bool disabled = row.Current || (choosingRecipient && !row.SignedIn);
+            Button(RowBounds(y), row.Title + ", " + row.Caption(choosingRecipient), disabled ? null :
+                (Action)(() => ChooseWindow(row)), (p, h, f) => p.WindowRow(row, choosingRecipient, h, f)).Tag = row;
             y += CornerLayout.RowHeight;
         }
-        y = windows.Height - CornerWindows.Footer;
         bool many = windows.Pages > 1;
-        Button(new Rectangle(Frame.Px(12), Frame.Px(y), Frame.Px(many ? 178 : 262), Frame.Px(36)),
-               "Новое окно", () => OpenWindow(0, 0), (p, h, f) => p.NewWindow(h, f));
+        int foot = windows.CanCopy ? y + 43 : y + 9;
+        if (choosingRecipient) {
+            Button(Area(8, foot, many ? 164 : CornerLayout.RowWidth, 36), "Назад к аккаунтам", EndRecipients,
+                   (p, h, f) => p.MenuItem("previous", "Назад", many ? "" : "Esc", h, f));
+        } else {
+            if (windows.CanCopy) {
+                var copy = Button(Area(8, y + 7, CornerLayout.RowWidth, 36), "Копировать чаты", StartRecipients,
+                              (p, h, f) => p.MenuItem("chats", "Копировать чаты", "Ctrl+T", h, f));
+                copy.Tag = "copy";
+                copy.AccessibleDescription = "Выбрать чаты из этого профиля и получателя. Ctrl+T";
+            }
+            var add = Button(Area(8, foot, many ? 164 : CornerLayout.RowWidth, 36), "Добавить аккаунт", () => ChooseWindow(null),
+                          (p, h, f) => p.MenuItem("add-user", many ? "Добавить" : "Добавить аккаунт", many ? "" : "Ctrl+N", h, f));
+            add.Tag = "add";
+            add.AccessibleDescription = "Войти в ChatGPT в отдельном окне. Ctrl+N";
+        }
         if (many) {
             bool prev = windows.Page > 0, next = windows.Page + 1 < windows.Pages;
-            Button(new Rectangle(Frame.Px(196), Frame.Px(y), Frame.Px(36), Frame.Px(36)),
+            Button(Area(176, foot, 36, 36),
                    "Предыдущая страница", prev ? (Action)(() => Page(-1)) : null,
-                   (p, h, f) => p.PageButton(false, prev, h, f));
-            Button(new Rectangle(Frame.Px(238), Frame.Px(y), Frame.Px(36), Frame.Px(36)),
+                   (p, h, f) => p.PageButton(false, prev, h, f)).Tag = "previous";
+            Button(Area(280, foot, 36, 36),
                    "Следующая страница", next ? (Action)(() => Page(1)) : null,
-                   (p, h, f) => p.PageButton(true, next, h, f));
+                   (p, h, f) => p.PageButton(true, next, h, f)).Tag = "next";
+            AccessibleDescription = "Страница " + (windows.Page + 1) + " из " + windows.Pages;
         }
     }
 
     void BuildHeader() {
-        Button(new Rectangle(Frame.Px(206), Frame.Px(9), Frame.Px(32), Frame.Px(32)),
+        Button(Area(244, 8, 32, 32),
                "Параметры Codex Menu", options, (p, h, f) => p.More(h, f));
     }
 
-    void Rebuild() {
+    void Rebuild(object focusTarget = null) {
+        if (focusTarget == null && ActiveControl != null) focusTarget = ActiveControl.Tag;
         SuspendLayout();
         try {
             Frame = LayoutForState();
+            ReleaseSearch();
             while (Controls.Count > 0) Controls[0].Dispose();
             Bounds = Frame.PopupBounds;
-            using (var shape = Brand.Round(Frame.Panel, Frame.Px(15))) Region = new Region(shape);
-            if (Confirming || problem != null) {
+            using (var shape = Brand.Round(Frame.Panel, Frame.Px(16))) Region = new Region(shape);
+            AccessibleDescription = "";
+            if (route != null) {
+                BuildChats();
+            } else if (Confirming || problem != null) {
                 bool error = problem != null;
                 string cancel = error ? "Закрыть" : "Отмена";
-                string ok = error ? "Настроить" : choice.Saved ? "Сменить" : "Добавить";
-                Button(new Rectangle(Frame.Px(14), Frame.Px(180), Frame.Px(120), Frame.Px(36)),
-                       cancel, error ? (Action)Dismiss : Back, (p, h, f) => p.Action(cancel, false, h, f));
-                Button(new Rectangle(Frame.Px(142), Frame.Px(180), Frame.Px(130), Frame.Px(36)),
-                       ok, error ? settings : Confirm, (p, h, f) => p.Action(ok, true, h, f));
+                string ok = error ? "Настроить" : launch != null ? launch.ActionText : choice.Saved ? "Сменить" : "Добавить";
+                string description = error ? problem : launch != null ? launch.Title + ". " + launch.Note :
+                    choice.Title + ". " + CornerPaint.RestartNote(choice);
+                AccessibleDescription = description;
+                int actionsY = OfferChats ? 228 : 184;
+                Button(Area(14, actionsY, 108, 40), cancel, error ? (Action)Dismiss : Back,
+                       (p, h, f) => p.Action(cancel, false, h, f)).Tag = "cancel";
+                var action = Button(Area(130, actionsY, 180, 40), ok, error ? settings : Confirm,
+                                    (p, h, f) => p.Action(ok, true, h, f));
+                action.AccessibleDescription = description;
+                action.Tag = "confirm";
+                if (OfferChats) Button(Area(10, 178, 304, 38), "Выбрать чаты для копирования", () => ChooseChats(launch.Row),
+                        (p, h, f) => p.MenuItem("chats", "Выбрать чаты", "Ctrl+T", h, f)).Tag = "pick";
             } else if (windows != null) {
                 BuildWindows();
-                BuildHeader();
+                if (!choosingRecipient) BuildHeader();
             } else if (accounts != null) {
                 int y = CornerLayout.RowTop;
                 foreach (var item in accounts.Rows) {
                     var row = item;
-                    var rect = new Rectangle(Frame.Px(9), Frame.Px(y), Frame.Px(268), Frame.Px(48));
-                    Button(rect, row.Title + ", " + row.Detail, row.Current ? null : (Action)(() => Choose(row.Number)),
-                           (p, h, f) => p.Row(row, h, f));
+                    Button(RowBounds(y), row.Title + ", " + row.Detail, row.Current ? null : (Action)(() => Choose(row.Number)),
+                           (p, h, f) => p.Row(row, h, f)).Tag = row;
                     y += CornerLayout.RowHeight;
                 }
                 BuildHeader();
             }
-            Button(new Rectangle(Frame.Px(242), Frame.Px(9), Frame.Px(32), Frame.Px(32)),
+            Button(Area(route == null ? 280 : ChatWidth - 44, 8, 32, 32),
                    "Закрыть список", Dismiss, (p, h, f) => p.CloseIcon(h, f));
         } finally { ResumeLayout(false); }
-        if (Expanded && Visible) SelectNextControl(null, true, true, false, false);
+        if (Expanded && Visible) {
+            Control next = null;
+            foreach (Control c in Controls)
+                if (focusTarget != null && c.Enabled && Object.Equals(c.Tag, focusTarget)) { next = c; break; }
+            if (next != null) ActiveControl = next;
+            else SelectNextControl(null, true, true, false, false);
+        }
         Invalidate(true);
     }
 
@@ -344,22 +417,27 @@ internal sealed class CornerPopup : Form {
         base.OnPaint(e);
         if (Frame == null || !Expanded) return;
         var p = new CornerPaint(e.Graphics, Frame.Panel, dpi);
-        if (problem != null) p.Problem(problem);
+        if (route != null) PaintChats(p);
+        else if (problem != null) p.Problem(problem);
         else if (choice != null) p.Question(choice);
-        else if (windows != null) p.Header("Аккаунты", windows.Counter);
+        else if (launch != null) p.Launch(launch);
+        else if (windows != null) p.WindowsHeader(windows.Counter, windows.CanCopy, choosingRecipient);
         else p.Header("Смена входа", accounts.SavedCount + " из " + Slots.Count);
     }
 
     protected override void OnMouseWheel(MouseEventArgs e) {
-        if (windows != null && e.Delta != 0) Page(e.Delta < 0 ? 1 : -1);
+        if (route != null) MoveChats(e.Delta < 0 ? 1 : -1);
+        else if (windows != null && e.Delta != 0) Page(e.Delta < 0 ? 1 : -1);
         else base.OnMouseWheel(e);
     }
 
     protected override bool ProcessCmdKey(ref Message msg, Keys key) {
+        if (route != null) return ChatKey(key) || base.ProcessCmdKey(ref msg, key);
         if (key == Keys.Escape) {
-            if (Confirming) Back(); else Dismiss();
+            if (Confirming) Back(); else if (choosingRecipient) EndRecipients(); else Dismiss();
             return true;
         }
+        if (key == (Keys.Control | Keys.T) && OfferChats) { ChooseChats(launch.Row); return true; }
         if (Expanded && !Confirming) {
             if (key == Keys.F5) {
                 if (windows != null || (problem != null && LoadWindows != null)) ShowWindows(true);
@@ -369,7 +447,8 @@ internal sealed class CornerPopup : Form {
             if (windows != null) {
                 if (key == Keys.PageUp || key == Keys.Left) { Page(-1); return true; }
                 if (key == Keys.PageDown || key == Keys.Right) { Page(1); return true; }
-                if (key == (Keys.Control | Keys.N)) { OpenWindow(0, 0); return true; }
+                if (key == (Keys.Control | Keys.N)) { ChooseWindow(null); return true; }
+                if (key == (Keys.Control | Keys.T)) { StartRecipients(); return true; }
             }
             if (key == Keys.Up || key == Keys.Down) {
                 SelectNextControl(ActiveControl, key == Keys.Down, true, false, true);
@@ -377,6 +456,10 @@ internal sealed class CornerPopup : Form {
             }
             int n = key >= Keys.NumPad1 && key <= Keys.NumPad4 ? key - Keys.NumPad0 : key - Keys.D0;
             if (accounts != null && n >= 1 && n <= Slots.Count) { Choose(n); return true; }
+        }
+        if (Confirming && (key == Keys.Left || key == Keys.Right || key == Keys.Up || key == Keys.Down)) {
+            ActiveControl = Controls[key == Keys.Right || key == Keys.Down ? 1 : 0];
+            return true;
         }
         if (key == Keys.Enter && ActiveControl is CornerButton) {
             ((CornerButton)ActiveControl).PerformClick();

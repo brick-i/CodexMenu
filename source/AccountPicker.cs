@@ -25,19 +25,21 @@ internal sealed class AccountPicker : ScreenForm {
         protected override void OnPaint(PaintEventArgs e) {
             var g = e.Graphics;
             g.Clear(Ui.Bg);
-            Color fill = Chosen ? Ui.Selected : Enabled && Hovered ? Ui.Hover : Ui.Tile;
-            Ui.Box(g, ClientRectangle, 11, fill, HasFocus ? Ui.Ink : Chosen ? Ui.Accent : Ui.Edge);
+            Color fill = Chosen ? Ui.Selected : Enabled && (Hovered || HasFocus) ? Ui.Hover : Ui.Bg;
+            if (Chosen || HasFocus || Hovered) Ui.Box(g, ClientRectangle, 10, fill, HasFocus ? Ui.Accent : fill);
+            Color ink = CodexTheme.Legible(Ui.Ink, fill, 4.5);
+            Color note = CodexTheme.Legible(Chosen ? Ui.Accent : Ui.Sub, fill, 4.5);
             if (Row != null) {
                 Ui.Avatar(g, Ui.R(12, 11, 36, 36), Row.Card, Row.Photo, Row.Title);
-                Ui.Text(g, Row.Title, Ui.R(60, 6, 285, 23), Ui.Ink, 15, true, false);
-                Ui.Text(g, Row.Detail, Ui.R(60, 29, 285, 22), Chosen ? Ui.Accent : Ui.Sub, 13, false, false);
+                Ui.Text(g, Row.Title, Ui.R(60, 6, 285, 23), ink, 15, true, false);
+                Ui.Text(g, Row.Detail, Ui.R(60, 29, 285, 22), note, 13, false, false);
             } else {
                 using (var pen = new Pen(Ui.Accent, Math.Max(1, Ui.S(2)))) {
                     pen.StartCap = pen.EndCap = LineCap.Round;
                     g.DrawLine(pen, Ui.S(23), Ui.S(29), Ui.S(37), Ui.S(29));
                     g.DrawLine(pen, Ui.S(30), Ui.S(22), Ui.S(30), Ui.S(36));
                 }
-                Ui.Text(g, "Войти в другой аккаунт", Ui.R(60, 0, 285, 58), Ui.Ink, 14, true, false);
+                Ui.Text(g, "Войти в другой аккаунт", Ui.R(60, 0, 285, 58), ink, 14, true, false);
             }
             if (!Enabled) return;
             using (var pen = new Pen(Chosen ? Ui.Accent : Ui.Sub, Math.Max(1, Ui.S(1))))
@@ -64,7 +66,7 @@ internal sealed class AccountPicker : ScreenForm {
         list = accounts;
         count = Math.Min(CornerWindows.PageSize, list.Count);
         int bottom = 72 + count * 64;
-        LabelAt("Выберите аккаунт", 20, 14, 274, 42, 22, true, Ui.Ink);
+        LabelAt("Выберите аккаунт", 24, 16, 264, 42, 21, true, Ui.Ink);
         if (list.Pages > 1) {
             previous = ButtonAt("‹", 295, 17, 32, 34, Kind.Normal, () => MovePage(-1));
             previous.AccessibleName = "Предыдущая страница";
@@ -73,9 +75,9 @@ internal sealed class AccountPicker : ScreenForm {
             next = ButtonAt("›", 380, 17, 32, 34, Kind.Normal, () => MovePage(1));
             next.AccessibleName = "Следующая страница";
         }
-        hint = LabelAt("", 23, bottom + 65, 386, 69, 13, false, Ui.Sub);
-        var cancel = ButtonAt("Отмена", 20, bottom + 144, 126, 44, Kind.Normal, () => DialogResult = DialogResult.Cancel);
-        open = ButtonAt("Открыть", 156, bottom + 144, 256, 44, Kind.Main, Confirm);
+        hint = LabelAt("", 25, bottom + 71, 382, 66, 14, false, Ui.Sub);
+        var cancel = ButtonAt("Отмена", 24, bottom + 144, 132, 42, Kind.Normal, () => DialogResult = DialogResult.Cancel);
+        open = ButtonAt("Открыть", 166, bottom + 144, 242, 42, Kind.Main, Confirm);
         open.TabIndex = 5;
         cancel.TabIndex = 6;
         CancelButton = cancel;
@@ -130,16 +132,16 @@ internal sealed class AccountPicker : ScreenForm {
         open.Text = option == null ? "Открыть" : row == null ? "Перейти ко входу" :
             row.ProcessId != 0 ? "Перейти" : "Открыть";
         open.AccessibleName = open.Text;
-        if (option == null) hint.Text = "Выберите сохранённый аккаунт или войдите в другой. Текущий сеанс останется открыт.";
-        else if (row == null) hint.Text = "Войдите в ChatGPT в отдельном профиле. Убедитесь, что в браузере выбран нужный аккаунт.";
-        else if (row.ProcessId != 0) hint.Text = "Этот аккаунт уже открыт. Перейдите к нему без повторного запуска.";
-        else if (row.Ticket != null && row.Ticket.FirstUse)
-            hint.Text = "Файл входа выбранного аккаунта переместится в его отдельную папку в DesktopLogins. Основной вход останется на месте.";
-        else hint.Text = "Откроется выбранный профиль. Текущий сеанс останется открыт.";
+        if (option == null) hint.Text = "Выберите аккаунт из списка или войдите в другой.";
+        else if (row != null && row.ProcessId != 0) hint.Text = "Этот аккаунт уже открыт. Вы перейдёте в его окно.";
+        else hint.Text = new WindowChoice(row).Note;
+        open.AccessibleDescription = hint.Text;
     }
     void Confirm() {
         if (selected == null || !selected.Enabled) return;
         var row = selected.Row;
+        try { if (row != null && row.ProcessId == 0) row.ValidateLaunch(); }
+        catch (Exception ex) { Error(ex); DialogResult = DialogResult.Cancel; return; }
         SelectedId = row == null ? 0 : row.Window.Id;
         SelectedPid = row == null ? 0 : row.ProcessId;
         Ticket = row == null ? null : row.Ticket;

@@ -18,6 +18,30 @@ internal static class WindowTests {
     }
     static List<int> Visible() { return new List<int> { 100, 200 }; }
 
+    static List<ChatEntry> Entries() {
+        return new[] { "План поездки в Казань", "Прототип редактора", "Список покупок", "Наброски для новой обложки",
+                       "Исправить навигацию", "Длинное название для проверки переполнения заголовка в узком окне", "Поиск билетов" }
+            .Select((title, i) => new ChatEntry(Guid.NewGuid().ToString("D"), title,
+                i == 1 || i == 4 ? @"C:\Demo\Studio" : @"C:\Demo\Личное", 1782777600 - i * 86400)).ToList();
+    }
+
+    static void CheckSelection(Action<bool, string> expect) {
+        var all = Entries();
+        var state = new ChatSelection(all);
+        state.Toggle(0);
+        state.Move(1);
+        state.Toggle(0);
+        expect(state.Count == 2 && state.Page == 1 && state.At(3) == null, "selection crosses pages without phantom rows");
+        state.Filter("  STUDIO ");
+        expect(state.Page == 0 && state.Pages == 1 && state.At(0) == all[1] && state.Checked(state.At(1)), "project search preserves selection");
+        state.Filter("missing");
+        expect(state.Pages == 0 && state.Chosen().SequenceEqual(new[] { all[0], all[4] }), "empty search preserves hidden choices");
+        state.Filter("поездки");
+        state.Toggle(0);
+        expect(state.Chosen().Single() == all[4], "remove one filtered chat");
+        expect(Ui.Initials("Ирина Демина", 1) == "ИД" && Ui.Initials("Профиль 10", 2) == "10", "initials and numbered profile fallback");
+    }
+
     static void CheckProxyFlag(string root, Action<bool, string> expect) {
         const string flag = "respect_system_proxy = true";
         const string baseConfig = "cli_auth_credentials_store = \"file\"\r\n";
@@ -56,6 +80,7 @@ internal static class WindowTests {
     }
 
     internal static void Run(string root, Action<bool, string> expect) {
+        CheckSelection(expect);
         CheckProxyFlag(Path.Combine(root, "network"), expect);
         SavedAccountTests(Path.Combine(root, "tickets"), expect);
         var profiles = Create(root);
@@ -291,6 +316,111 @@ internal static class WindowTests {
         }
     }
 
+    static void WaitFor(Func<bool> done) {
+        var t = System.Diagnostics.Stopwatch.StartNew();
+        while (!done() && t.ElapsedMilliseconds < 3000) { Application.DoEvents(); System.Threading.Thread.Sleep(10); }
+        if (!done()) throw new Exception("Picker did not reach expected state");
+    }
+
+    static void CheckChatMenu(CornerForm form, Action<bool, string> expect) {
+        var entries = Entries();
+        int calls = 0;
+        var popup = form.Popup;
+        var fixedPosition = form.Bounds;
+        var original = popup.Handle;
+        Action<string> click = name => CornerTests.Click(form, name);
+        popup.ReadChats = (r, token) => entries;
+        popup.CopyChats = (r, data) => {
+            calls++;
+            expect(r.Sender.Id == 1 && r.Recipient.Id == 2 && !r.Opens && data.SequenceEqual(new[] { entries[0], entries[4] }),
+                   "two checked chats, correct recipient and no new window");
+        };
+        click("Копировать чаты");
+        CornerTests.Render(form, "recipients");
+        expect(!CornerTests.Find(form, "Ирина").Enabled && !popup.PickingChats, "sender never a recipient");
+        click("Алексей");
+        WaitFor(() => popup.Controls.OfType<TextBox>().Any());
+        expect(popup.PickingChats && !CornerTests.Find(form, "Далее").Enabled, "requires explicit selection");
+        click("План поездки");
+        expect((CornerTests.Find(form, "План поездки").AccessibilityObject.State & AccessibleStates.Checked) != 0, "announces checked chat");
+        CornerTests.Render(form, "chats");
+        form.Follow(new Rectangle(-18000, -18000, 690, 630), 144, true);
+        CornerTests.Render(form, "chats-150");
+        expect(form.Bounds.Width == 60 && popup.Width == 600 && CornerTests.Find(form, "Далее (1)").Enabled,
+               "smallest supported host at 150 percent keeps choice and compact anchor");
+        form.Follow(new Rectangle(-18000, -18000, 1919, 1033), 96, false);
+        click("Следующие чаты");
+        click("Исправить");
+        var input = popup.Controls.OfType<TextBox>().Single();
+        input.Text = "пустой поиск";
+        expect(CornerTests.Find(form, "Далее (2)").Enabled, "search keeps selection across pages");
+        CornerTests.Render(form, "chats-empty");
+        input.Text = "studio";
+        var dark = CodexTheme.Current;
+        CodexTheme.Current = ThemeTests.Light();
+        form.ApplyTheme();
+        CornerTests.Render(form, "chats-light");
+        expect(popup.Controls.OfType<TextBox>().Single().Text == "studio" && CornerTests.Find(form, "Далее (2)").Enabled,
+               "theme change keeps search and checked items");
+        CodexTheme.Current = dark;
+        form.ApplyTheme();
+        click("Далее");
+        expect(popup.ReviewingChats && calls == 0 && popup.AccessibleDescription.Contains("Алексей"), "recipient review required");
+        CornerTests.Render(form, "chats-review");
+        click("Скопировать");
+        expect(calls == 0 && form.Expanded, "double-click cannot confirm transfer");
+        CornerTests.Escape(form);
+        expect(!popup.ReviewingChats && popup.PickingChats && CornerTests.Find(form, "Далее (2)").Enabled, "back retains selected chats");
+        click("Далее");
+        System.Threading.Thread.Sleep(SystemInformation.DoubleClickTime + 20);
+        click("Скопировать");
+        expect(!form.Expanded && calls == 1 && popup.Handle == original && form.Bounds == fixedPosition, "one submission in the same popup");
+        form.StatusText = "Чаты 1/3";
+        form.Enabled = false;
+        expect(!CornerTests.Find(form, "Чаты 1/3").Enabled && form.Bounds == fixedPosition, "busy button reports progress without moving");
+        CornerTests.Render(form, "chats-progress");
+        form.StatusText = null;
+        form.Enabled = true;
+        click("Аккаунты");
+        click("Даниил");
+        click("Выбрать чаты");
+        WaitFor(() => popup.Controls.OfType<TextBox>().Any());
+        click("Список покупок");
+        click("План поездки");
+        click("Прототип редактора");
+        click("Далее");
+        expect(CornerTests.Find(form, "Открыть и скопировать").Enabled, "discloses new launch");
+        expect(popup.AccessibleDescription.Contains("Прототип редактора") &&
+               !popup.AccessibleDescription.Contains("Список покупок"), "review shows the first two selected titles");
+        CornerTests.Render(form, "chats-batch");
+        click("Следующие выбранные");
+        expect(popup.AccessibleDescription.Contains("Список покупок") &&
+               !CornerTests.Find(form, "Следующие выбранные").Enabled && calls == 1, "last selected title is available without submitting");
+        CornerTests.Key(form, Keys.PageUp);
+        expect(popup.AccessibleDescription.Contains("План поездки") && !CornerTests.Find(form, "Предыдущие выбранные").Enabled,
+               "review can return to the first page by keyboard");
+        CornerTests.Escape(form);
+        CornerTests.Escape(form);
+        expect(form.Confirming && !popup.PickingChats && calls == 1, "escape restores launch choice without copying");
+        CornerTests.Escape(form);
+        CornerTests.Key(form, Keys.Control | Keys.T);
+        popup.ReadChats = (r, token) => new List<ChatEntry>();
+        click("Алексей");
+        WaitFor(() => popup.Controls.OfType<CornerButton>().Any(b => b.AccessibleName == "Обновить список"));
+        CornerTests.Render(form, "chats-none");
+        popup.ReadChats = (r, token) => { throw new IOException("Список чатов временно недоступен."); };
+        click("Обновить список");
+        WaitFor(() => popup.Controls.OfType<CornerButton>().Any(b => b.AccessibleName == "Обновить список"));
+        CornerTests.Render(form, "chats-error");
+        popup.ReadChats = (r, token) => { System.Threading.Thread.Sleep(75); return entries; };
+        click("Обновить список");
+        click("Свернуть аккаунты");
+        System.Threading.Thread.Sleep(100);
+        Application.DoEvents();
+        expect(!form.Expanded && calls == 1 && !popup.PickingChats, "late load cannot resurrect the menu");
+        click("Аккаунты");
+    }
+
     internal static void Preview(string root, Action<bool, string> expect) {
         string cards = Path.Combine(root, "cards");
         var profiles = Create(root);
@@ -299,11 +429,15 @@ internal static class WindowTests {
         string live = ChatTests.Example("\"name\":\"Ирина Демина\"");
         File.WriteAllText(slots.live, live);
         CheckPicker(Path.Combine(root, "pick"), expect);
-        int id = -1, pid = -1, current = 100;
+        int id = -1, pid = -1, current = 100, requests = 0;
+        SavedLaunch sent = null;
+        Action wait = () => System.Threading.Thread.Sleep(SystemInformation.DoubleClickTime + 25);
         using (var form = new CornerForm(() => new CornerAccounts(slots, cards),
                (state, n) => { throw new Exception("Unexpected switch"); }, () => {}, () => {})) {
             form.Popup.LoadWindows = () => new CornerWindows(profiles, current, cards, p => p.Id == 2 ? 200 : 0, Visible);
-            form.Popup.OpenWindow = (n, process) => { id = n; pid = process; form.Popup.Dismiss(); };
+            form.Popup.OpenWindow = (n, process, ticket) => {
+                requests++; id = n; pid = process; sent = ticket; form.Popup.Dismiss();
+            };
             form.Opacity = 0;
             form.TopMost = false;
             var area = new Rectangle(-18000, -18000, 1919, 1033);
@@ -312,10 +446,22 @@ internal static class WindowTests {
             Application.DoEvents();
             Action<string> click = name => CornerTests.Click(form, name);
             click("Аккаунты");
-            expect(!CornerTests.Find(form, "Ирина").Enabled && CornerTests.Find(form, "Новое окно").Enabled,
+            expect(!CornerTests.Find(form, "Ирина").Enabled && CornerTests.Find(form, "Добавить аккаунт").Enabled,
                    "main window plus new window action");
             CornerTests.Render(form, "windows-first");
-            click("Новое окно");
+            IntPtr popupHandle = form.Popup.Handle;
+            click("Добавить аккаунт");
+            expect(requests == 0 && form.Confirming && form.Popup.Handle == popupHandle, "add confirms in place");
+            CornerTests.Render(form, "windows-add");
+            click("Отмена");
+            expect(form.Expanded && !form.Confirming && form.Popup.ActiveControl == CornerTests.Find(form, "Добавить"),
+                   "cancel restores the original action");
+            CornerTests.Key(form, Keys.Control | Keys.N);
+            expect(form.Confirming && form.Popup.ActiveControl == CornerTests.Find(form, "Отмена"),
+                   "Ctrl+N asks first and focuses cancel");
+            wait();
+            CornerTests.Key(form, Keys.Right);
+            CornerTests.Key(form, Keys.Enter);
             expect(id == 0 && pid == 0 && !form.Expanded && profiles.All().Count == 1, "new window routes once to fake handler");
             var second = profiles.New();
             var third = profiles.New();
@@ -323,6 +469,7 @@ internal static class WindowTests {
             File.WriteAllText(Path.Combine(third.Home, "auth.json"), ChatTests.Example("\"name\":\"Даниил Орлов\""));
             click("Аккаунты");
             CornerTests.Render(form, "windows");
+            CheckChatMenu(form, expect);
             var dark = CodexTheme.Current;
             CodexTheme.Current = ThemeTests.Light();
             form.ApplyTheme();
@@ -333,7 +480,18 @@ internal static class WindowTests {
             expect(id == 2 && pid == 200 && !form.Expanded, "activate existing second profile");
             click("Аккаунты");
             click("Даниил");
+            click("Открыть");
+            expect(form.Confirming && requests == 2 && form.Popup.Handle == popupHandle,
+                   "row click and double click cannot launch or open another dialog");
+            CornerTests.Render(form, "windows-confirm");
+            CornerTests.Key(form, Keys.Escape);
+            expect(form.Expanded && !form.Confirming && form.Popup.ActiveControl == CornerTests.Find(form, "Даниил"),
+                   "Esc returns focus to pending profile");
+            click("Даниил");
+            wait();
+            click("Открыть");
             expect(id == 3 && pid == 0 && !form.Expanded, "open a closed third profile");
+            expect(sent == null && requests == 3, "no slot ticket on regular launch");
             current = 200;
             click("Аккаунты");
             expect(!CornerTests.Find(form, "Алексей").Enabled, "highlight correct window");
@@ -349,6 +507,37 @@ internal static class WindowTests {
             click("Аккаунты");
             CornerTests.PressThenDismiss(form, false);
             expect(!form.Expanded && form.Visible, "second click closes new list after focus loss");
+            File.WriteAllText(slots.FileFor(4), ChatTests.Example("\"name\":\"Елена Морозова\""));
+            click("Аккаунты");
+            click("Елена");
+            expect(form.Confirming && form.Popup.AccessibleDescription.Contains("DesktopLogins"), "first-use migration disclosed");
+            CornerTests.Render(form, "windows-transfer");
+            form.Popup.ReadChats = (r, token) => Entries();
+            click("Выбрать чаты");
+            WaitFor(() => form.Popup.Controls.OfType<TextBox>().Any());
+            click("План поездки");
+            click("Список покупок");
+            click("Далее");
+            expect(form.Popup.AccessibleDescription.Contains("DesktopLogins") && !Directory.Exists(slots.SavedFolder(4)),
+                   "first-use transfer review discloses migration without moving a file");
+            CornerTests.Render(form, "chats-migrate");
+            click("Свернуть аккаунты");
+            expect(!form.Expanded && requests == 4 && !Directory.Exists(slots.SavedFolder(4)), "dismiss cancels migration");
+            click("Аккаунты");
+            click("Елена");
+            wait();
+            click("Открыть");
+            expect(id == -4 && sent != null && sent.Slot == 4 && sent.FirstUse && requests == 5,
+                   "explicit inline confirmation passes the saved ticket exactly once");
+            click("Аккаунты");
+            click("Елена");
+            File.WriteAllText(slots.FileFor(4), "changed");
+            wait();
+            click("Открыть");
+            expect(!form.Confirming && form.Expanded && requests == 5 && !Directory.Exists(slots.SavedFolder(4)),
+                   "reject stale saved account before any launch");
+            CornerTests.Escape(form);
+            File.Delete(slots.FileFor(4));
             for (int i = 0; i < 7; ++i) {
                 var demo = profiles.New();
                 File.WriteAllText(Path.Combine(demo.Home, "auth.json"), "demo");
@@ -357,11 +546,22 @@ internal static class WindowTests {
             var fixedPosition = form.Bounds;
             click("Следующая страница");
             CornerTests.Render(form, "windows-page");
+            var pos = CornerTests.Find(form, "Предыдущая страница").PointToScreen(Point.Empty);
             click("Следующая страница");
+            expect(CornerTests.Find(form, "Предыдущая страница").PointToScreen(Point.Empty) == pos, "pager stays still on short last page");
             expect(!CornerTests.Find(form, "Следующая страница").Enabled &&
                    CornerTests.Find(form, "Профиль 10").Enabled && form.Bounds == fixedPosition, "last page without a jump");
             click("Предыдущая страница");
             click("Профиль 6");
+            CornerTests.Key(form, Keys.PageDown);
+            CornerTests.Key(form, Keys.Control | Keys.N);
+            expect(form.Confirming && form.Popup.AccessibleDescription.StartsWith("Профиль 6"),
+                   "confirming blocks accidental pagination and add");
+            click("Отмена");
+            expect(form.Popup.ActiveControl == CornerTests.Find(form, "Профиль 6"), "cancel restores page and focus");
+            click("Профиль 6");
+            wait();
+            click("Открыть");
             expect(id == 6 && pid == 0, "profile beyond legacy slot range");
             click("Аккаунты");
             CornerTests.Escape(form);

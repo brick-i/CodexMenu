@@ -90,7 +90,9 @@ internal sealed class CornerHost {
 }
 
 internal sealed class CornerLayout {
-    internal const int PanelWidth = 286, RowHeight = 50, RowTop = 49, Gap = 8;
+    internal const int PanelWidth = 324, RowHeight = 56, RowTop = 48, Gap = 8;
+    internal const int RowInset = 8, RowWidth = PanelWidth - 2 * RowInset;
+    internal const int ConfirmHeight = 238;
     internal readonly int Dpi;
     internal readonly bool Compact;
     internal readonly Rectangle Window, Pill, Panel;
@@ -98,17 +100,17 @@ internal sealed class CornerLayout {
     internal Rectangle PopupBounds { get { var r = Panel; r.Offset(Window.Location); return r; } }
     internal static int Pixels(int value, int dpi) { return (int)Math.Round(value * (double)dpi / 96); }
     internal int Px(int value) { return Pixels(value, Dpi); }
-    internal static int ListHeight(int rows) { return RowTop + rows * RowHeight + 9; }
+    internal static int ListHeight(int rows) { return RowTop + rows * RowHeight + 8; }
 
-    internal CornerLayout(Rectangle client, int dpi, bool left, int menuHeight) {
+    internal CornerLayout(Rectangle client, int dpi, bool left, int menuHeight, int panelWidth = PanelWidth) {
         Dpi = dpi;
         Compact = client.Width < Px(1360);
-        int bw = Px(Compact ? 40 : 154), bh = Px(40);
+        int bw = Px(Compact ? 40 : 150), bh = Px(40);
         // Keep clear of the composer on small windows and of the profile in the left corner.
         int bottom = Px(left ? 63 : client.Width < Px(1150) ? 128 : 26);
         bottom = Math.Min(bottom, client.Height - Px(ListHeight(CornerWindows.PageSize) + CornerWindows.Footer) - Px(Gap) - bh - Px(10));
         int inset = Px(left ? 16 : 24);
-        int width = menuHeight > 0 ? Px(PanelWidth) : bw;
+        int width = menuHeight > 0 ? Px(panelWidth) : bw;
         int height = menuHeight > 0 ? Px(menuHeight) + Px(Gap) + bh : bh;
         int x = left ? client.Left + inset : client.Right - inset - width;
         int y = Math.Max(client.Top + Px(10), client.Bottom - bottom - height);

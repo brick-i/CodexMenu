@@ -65,24 +65,24 @@ internal sealed class Desktop : ScreenForm {
     readonly System.Windows.Forms.Timer updates = new System.Windows.Forms.Timer { Interval = 2400 };
     string stamp;
 
-    public Desktop(string cards, Func<string> root) : base("Управление аккаунтами", 536, 568) {
+    public Desktop(string cards, Func<string> root) : base("Настройки Codex Menu", 536, 504) {
         StartPosition = FormStartPosition.CenterScreen;
         folder = cards;
         getRoot = root;
-        LabelAt("Codex Menu", 74, 23, 254, 42, 26, true, Ui.Ink);
-        hint = LabelAt("", 24, 78, 488, 44, 14, false, Ui.Sub);
+        LabelAt("Аккаунты", 24, 20, 264, 38, 23, true, Ui.Ink);
+        hint = LabelAt("", 25, 63, 485, 42, 14, false, Ui.Sub);
         for (int i = 0; i < rows.Length; i++) {
-            int index = i, y = 124 + i * 82;
-            rows[i] = new AccountRow { Bounds = Ui.R(24, y, 488, 72) };
+            int index = i, y = 106 + i * 71;
+            rows[i] = new AccountRow { Bounds = Ui.R(16, y, 504, 70) };
             rows[i].Click += (s, e) => Choose(index);
             Controls.Add(rows[i]);
-            edits[i] = ButtonAt("Изменить карточку " + (i + 1), 443, 17, 38, 38, Kind.Edit, () => Edit(index));
+            edits[i] = ButtonAt("Изменить карточку " + (i + 1), 454, 15, 40, 40, Kind.Edit, () => Edit(index));
             rows[i].Controls.Add(edits[i]);
             Tips.SetToolTip(edits[i], "Изменить имя, подпись и фото");
         }
-        project = ButtonAt("Настроить", 380, 491, 132, 44, Kind.Main, Projects);
-        refresh = ButtonAt("Обновить", 472, 23, 40, 40, Kind.Refresh, () => Reload(true));
-        recovery = ButtonAt("Восстановить", 310, 24, 154, 38, Kind.Normal, () => Switch(0));
+        project = ButtonAt("Настроить", 380, 438, 132, 40, Kind.Normal, Projects);
+        refresh = ButtonAt("Обновить", 472, 17, 40, 40, Kind.Refresh, () => Reload(true));
+        recovery = ButtonAt("Восстановить", 310, 18, 154, 38, Kind.Main, () => Switch(0));
         Tips.SetToolTip(refresh, "Обновить профили ChatGPT и статусы (F5)");
         FormClosing += (s, e) => { if (busy && e.CloseReason == CloseReason.UserClosing) e.Cancel = true; };
         Activated += (s, e) => { if (!busy) Reload(); };
@@ -96,12 +96,13 @@ internal sealed class Desktop : ScreenForm {
     }
 
     protected override void PaintSurface(Graphics g) {
-        Brand.Draw(g, Ui.R(24, 23, 42, 42), CodexTheme.Current.Accent, CodexTheme.Current.AccentInk);
-        using (var pen = new Pen(Ui.Edge)) g.DrawLine(pen, Ui.S(24), Ui.S(467), Ui.S(512), Ui.S(467));
-        Ui.Box(g, Ui.R(24, 491, 44, 44), 12, Ui.Tile, Ui.Edge);
-        Ui.Glyph(g, "folder", Ui.S(46), Ui.S(513), Ui.Accent);
-        Ui.Text(g, "Действие в проекте", Ui.R(82, 487, 278, 26), Ui.Ink, 16, true, false);
-        Ui.Text(g, "Смена аккаунта из терминала Codex", Ui.R(82, 514, 292, 22), Ui.Sub, 13, false, false);
+        using (var pen = new Pen(Ui.Edge)) {
+            g.DrawLine(pen, Ui.S(24), Ui.S(100), Ui.S(512), Ui.S(100));
+            g.DrawLine(pen, Ui.S(24), Ui.S(407), Ui.S(512), Ui.S(407));
+        }
+        Ui.Glyph(g, "folder", Ui.S(46), Ui.S(458), Ui.Sub);
+        Ui.Text(g, "Действие в проекте", Ui.R(80, 432, 278, 26), Ui.Ink, 16, true, false);
+        Ui.Text(g, "Смена аккаунта из терминала Codex", Ui.R(80, 459, 292, 22), Ui.Sub, 13, false, false);
     }
 
     protected override bool ProcessCmdKey(ref Message msg, Keys key) {
@@ -152,7 +153,7 @@ internal sealed class Desktop : ScreenForm {
                 int current = slots.Current();
                 for (int i = 0; i < found.Length; i++) found[i] = slots.Exists(i + 1);
                 active = current;
-                hint.Text = found[current - 1] ? "Выберите аккаунт мышью или клавишами 1–4."
+                hint.Text = found[current - 1] ? "Выберите слот мышью или клавишами 1–4. Смена входа перезапустит Codex и ChatGPT."
                                                 : "Войдите в Codex или выберите сохранённый аккаунт.";
             }
         } catch (Exception ex) {
